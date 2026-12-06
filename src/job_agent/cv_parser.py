@@ -3,6 +3,8 @@ import json
 import re
 from pathlib import Path
 
+from job_agent.config import cv_path, profile_path
+
 
 SKILL_ALIASES = {
     "Python": ["python"],
@@ -186,10 +188,10 @@ def main():
     parser = argparse.ArgumentParser(
         description="Parse CV into a structured candidate profile."
     )
-    parser.add_argument("--cv", default="data/cv.txt")
+    parser.add_argument("--cv", default=str(cv_path("candidate.txt")))
     parser.add_argument(
         "--output",
-        default="data/candidate_profile.json",
+        default=str(profile_path()),
     )
     args = parser.parse_args()
 

@@ -9,7 +9,7 @@ Safety design:
 
 Run from the project root:
     uv run python scripts/browser_apply.py --url "https://example.com/job" \
-        --name "Your Name" --email "you@example.com" --cv "data/cv.pdf"
+        --name "Your Name" --email "you@example.com" --cv "candidate.pdf"
 
 Optional:
     --cover-letter-file data/cover_letter.txt

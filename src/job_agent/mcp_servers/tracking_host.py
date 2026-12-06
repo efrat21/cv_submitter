@@ -10,7 +10,7 @@ from typing import Any
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import BaseModel, Field
 
-from job_agent.config import DEFAULT_DB_PATH
+from job_agent.config import jobs_db_path
 from job_agent.daily_digest import build_daily_digest
 from job_agent.database import JobDatabase
 from job_agent.mcp_servers.calendar import (
@@ -62,7 +62,7 @@ class ConflictConfirmation(BaseModel):
 
 def _open_db() -> JobDatabase:
     path = os.environ.get("JOB_AGENT_DB_PATH")
-    return JobDatabase(Path(path) if path else DEFAULT_DB_PATH)
+    return JobDatabase(Path(path) if path else jobs_db_path())
 
 
 @mcp.tool()

@@ -19,7 +19,7 @@ import argparse
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from job_agent.config import DATA_DIR
+from job_agent.config import letters_dir
 from job_agent.database import JobDatabase
 from job_agent.devbg.application import run as run_browser_application
 from job_agent.llm.cover_letter import slugify
@@ -28,7 +28,7 @@ from job_agent.models import Job
 
 def letter_path_for(job: Job) -> Path:
     # Same naming as the orchestrator
-    return Path(DATA_DIR) / "cover_letters" / f"{slugify(job.company)}_{slugify(job.title)}.md"
+    return letters_dir() / f"{slugify(job.company)}_{slugify(job.title)}.md"
 
 
 async def review_applications(items: List[Dict[str, Any]], args: argparse.Namespace, db: JobDatabase) -> None:

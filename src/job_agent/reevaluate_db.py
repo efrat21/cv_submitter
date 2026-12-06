@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from job_agent.config import DATA_DIR
+from job_agent.config import jobs_db_path, letters_dir as get_letters_dir, preferences_path, profile_path
 from job_agent.database import JobDatabase
 from job_agent.llm.cover_letter import CoverLetterAgent
 from job_agent.llm.decision_agent import DecisionAgent
@@ -55,10 +55,10 @@ def select_jobs(db_path: str, work_model: str, actions: List[str], limit: int) -
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Re-evaluate rejected Fully Remote jobs")
-    ap.add_argument("--db", default="data/jobs.db")
-    ap.add_argument("--profile", default="data/candidate_profile.json")
-    ap.add_argument("--preferences", default="data/candidate_preferences.json")
-    ap.add_argument("--cv", default="data/cv.pdf")
+    ap.add_argument("--db", default=str(jobs_db_path()))
+    ap.add_argument("--profile", default=str(profile_path()))
+    ap.add_argument("--preferences", default=str(preferences_path()))
+    ap.add_argument("--cv", default=str(profile_path().parent / "cv" / "candidate.pdf"))
     ap.add_argument("--name", default="")
     ap.add_argument("--email", default="")
     ap.add_argument("--model", default="qwen2.5:7b")
@@ -108,7 +108,7 @@ def main() -> None:
         agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence)
         history = [] if args.no_history else db.get_feedback_history()
 
-        letters_dir = Path(DATA_DIR) / "cover_letters"
+        letters_dir = get_letters_dir()
         letter_agent: Optional[CoverLetterAgent] = None
         flipped: List[Dict[str, Any]] = []
         errors = 0

@@ -34,7 +34,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from job_agent.config import DATA_DIR
+from job_agent.config import (
+    daily_urls_path,
+    jobs_db_path,
+    logs_dir,
+    preferences_path,
+    profile_path,
+)
 from job_agent.database import JobDatabase
 from job_agent.devbg.scraper import DevBgScraper
 from job_agent.llm.cover_letter import CoverLetterAgent
@@ -43,7 +49,7 @@ from job_agent.llm.evaluator import assess_job
 from job_agent.models import CandidatePreferences, CandidateProfile, Job
 from job_agent.review import letter_path_for, review_applications
 
-DEFAULT_URLS_FILE = "data/daily_urls.txt"
+DEFAULT_URLS_FILE = str(daily_urls_path())
 
 
 def load_json(path: str) -> Dict[str, Any]:
@@ -271,12 +277,12 @@ def main() -> None:
     ap.add_argument("--url", action="append", help="Listing URL to check (repeatable)")
     ap.add_argument("--urls-file", default=DEFAULT_URLS_FILE,
                     help=f"Text file with one URL per line, # for comments (default: {DEFAULT_URLS_FILE})")
-    ap.add_argument("--db", default="data/jobs.db")
-    ap.add_argument("--profile", default="data/candidate_profile.json")
-    ap.add_argument("--preferences", default="data/candidate_preferences.json")
-    ap.add_argument("--cv", default=r"C:\Users\efrat\OneDrive\עבודה\חיפוש עבודה\Efrat Miyara data scientist _compressed.pdf")
-    ap.add_argument("--name", default="Efrat Miyara")
-    ap.add_argument("--email", default="efrat.miyara@gmail.com")
+    ap.add_argument("--db", default=str(jobs_db_path()))
+    ap.add_argument("--profile", default=str(profile_path()))
+    ap.add_argument("--preferences", default=str(preferences_path()))
+    ap.add_argument("--cv", default=str(profile_path().parent / "cv" / "candidate.pdf"))
+    ap.add_argument("--name", default="")
+    ap.add_argument("--email", default="")
     ap.add_argument("--model", default="qwen2.5:7b")
     ap.add_argument("--min-confidence", type=int, default=70)
     ap.add_argument("--max-pages", type=int, default=5, help="Listing pages to scan per URL")
@@ -297,7 +303,7 @@ def main() -> None:
     # Log everything to data/logs/daily_YYYY-MM-DD.log as well as the console
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    log_dir = Path(DATA_DIR) / "logs"
+    log_dir = logs_dir()
     log_dir.mkdir(parents=True, exist_ok=True)
 
     if args.wait_until:

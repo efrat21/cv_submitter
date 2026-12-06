@@ -11,6 +11,7 @@ from pathlib import Path
 
 from job_agent.llm.decision_agent import DecisionAgent
 from job_agent.models import CandidatePreferences, CandidateProfile, MatchResult
+from job_agent.config import jobs_db_path, preferences_path, profile_path
 
 def load_json(path: str):
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -18,12 +19,12 @@ def load_json(path: str):
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--profile", default="data/candidate_profile.json")
-    p.add_argument("--preferences", default="data/candidate_preferences.json")
-    p.add_argument("--matches", default="data/match_results.json")
+    p.add_argument("--profile", default=str(profile_path()))
+    p.add_argument("--preferences", default=str(preferences_path()))
+    p.add_argument("--matches", default=str(profile_path().parent / "match_results.json"))
     p.add_argument("--model", default="qwen2.5:7b")
     p.add_argument("--min-confidence", type=int, default=70)
-    p.add_argument("--out-dir", default="data")
+    p.add_argument("--out-dir", default=str(profile_path().parent))
     args = p.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -33,7 +34,7 @@ def main() -> None:
     matches = [MatchResult.from_dict(m) for m in load_json(args.matches)]
 
     # Enrich jobs with descriptions from jobs.db if missing in match_results.json
-    db_file = Path("data/jobs.db")
+    db_file = jobs_db_path()
     if db_file.exists():
         import sqlite3
         with sqlite3.connect(db_file) as conn:

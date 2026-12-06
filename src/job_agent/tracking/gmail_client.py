@@ -17,7 +17,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-from job_agent.config import DATA_DIR
+from job_agent.config import gmail_token_path, oauth_client_path
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 
@@ -128,11 +128,11 @@ class GmailClient:
         credentials_path = Path(
             os.environ.get(
                 "JOB_AGENT_GOOGLE_OAUTH_CLIENT",
-                DATA_DIR / "google_oauth_client.json",
+                oauth_client_path(),
             )
         )
         token_path = Path(
-            os.environ.get("JOB_AGENT_GMAIL_TOKEN_PATH", DATA_DIR / "gmail_token.json")
+            os.environ.get("JOB_AGENT_GMAIL_TOKEN_PATH", gmail_token_path())
         )
         if not credentials_path.is_file():
             raise FileNotFoundError(

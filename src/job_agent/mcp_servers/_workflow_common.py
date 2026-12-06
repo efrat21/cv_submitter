@@ -7,13 +7,13 @@ import os
 from pathlib import Path
 from typing import Any
 
-from job_agent.config import DATA_DIR
+from job_agent.config import preferences_path, profile_path
 from job_agent.database import JobDatabase
 from job_agent.models import Job
 
 
 def load_profile() -> dict[str, Any]:
-    path = Path(os.environ.get("JOB_AGENT_PROFILE_PATH", DATA_DIR / "candidate_profile.json"))
+    path = Path(os.environ.get("JOB_AGENT_PROFILE_PATH", profile_path()))
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -21,7 +21,7 @@ def load_preferences() -> dict[str, Any]:
     path = Path(
         os.environ.get(
             "JOB_AGENT_PREFERENCES_PATH",
-            DATA_DIR / "candidate_preferences.json",
+            preferences_path(),
         )
     )
     return json.loads(path.read_text(encoding="utf-8"))

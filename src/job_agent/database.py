@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Union
 import re
 import hashlib
+from job_agent.config import jobs_db_path
 
 
 SCHEMA = """
@@ -167,8 +168,8 @@ def make_job_fingerprint(company: str, title: str, description: str) -> str:
 
 class JobDatabase:
 
-    def __init__(self, path: Union[str, Path] = "data/jobs.db"):
-        self.path = Path(path)
+    def __init__(self, path: Union[str, Path, None] = None):
+        self.path = Path(path) if path is not None else jobs_db_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path, check_same_thread=False)
         self._migrate()

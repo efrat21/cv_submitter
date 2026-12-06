@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-from .config import DATA_DIR
+from .config import jobs_db_path, letters_dir, preferences_path, profile_path
 from .database import JobDatabase
 from .devbg.scraper import DevBgScraper
 from .llm.cover_letter import CoverLetterAgent, slugify
@@ -76,9 +76,9 @@ def scrape_one(url: str, headed: bool) -> Job:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Debug the APPLY/SKIP decision for one job URL")
     ap.add_argument("url", help="DEV.BG job URL")
-    ap.add_argument("--db", default="data/jobs.db")
-    ap.add_argument("--profile", default="data/candidate_profile.json")
-    ap.add_argument("--preferences", default="data/candidate_preferences.json")
+    ap.add_argument("--db", default=str(jobs_db_path()))
+    ap.add_argument("--profile", default=str(profile_path()))
+    ap.add_argument("--preferences", default=str(preferences_path()))
     ap.add_argument("--model", default="qwen2.5:7b")
     ap.add_argument("--min-confidence", type=int, default=70)
     ap.add_argument("--num-ctx", type=int, default=8192)
@@ -197,7 +197,7 @@ def main() -> None:
         if final.decision != "APPLY":
             print("Skipped: the final decision is not APPLY.")
         else:
-            out_dir = Path(DATA_DIR) / "cover_letters"
+            out_dir = letters_dir()
             out_dir.mkdir(parents=True, exist_ok=True)
             path = out_dir / f"debug_{slugify(job.company)}_{slugify(job.title)}.md"
             CoverLetterAgent().run(

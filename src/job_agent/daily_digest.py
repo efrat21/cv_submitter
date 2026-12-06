@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from job_agent.config import DEFAULT_DB_PATH
+from job_agent.config import jobs_db_path
 from job_agent.database import JobDatabase
 from job_agent.tracking.scheduler import pending_interview_proposals, upcoming_interviews
 
@@ -76,7 +76,7 @@ def build_daily_digest(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Print the local application-tracking digest.")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    parser.add_argument("--db", type=Path, default=jobs_db_path())
     parser.add_argument("--upcoming-days", type=int, default=7)
     args = parser.parse_args()
     if not 1 <= args.upcoming_days <= 90:

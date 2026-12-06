@@ -1,6 +1,8 @@
 import sqlite3
 
-conn = sqlite3.connect("data/jobs.db")
+from job_agent.config import jobs_db_path
+
+conn = sqlite3.connect(jobs_db_path())
 rows = conn.execute(
     """
     SELECT id, title, company, action, first_seen

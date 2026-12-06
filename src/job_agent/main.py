@@ -12,7 +12,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
-from job_agent.config import DATA_DIR
+from job_agent.config import (
+    jobs_db_path,
+    letters_dir,
+    preferences_path,
+    profile_path,
+)
 from job_agent.database import JobDatabase
 from job_agent.devbg.scraper import DevBgScraper
 from job_agent.devbg.application import run as run_browser_application
@@ -99,7 +104,7 @@ async def process_batch(
             )
             evaluated_batch.append({"job": job, "decision": dummy_decision, "cover_letter_path": None})
     else:
-        cover_letters_dir = Path(DATA_DIR) / "cover_letters"
+        cover_letters_dir = letters_dir()
         cover_letters_dir.mkdir(parents=True, exist_ok=True)
         cover_letter_agent = CoverLetterAgent()
         history = db.get_feedback_history()
@@ -211,10 +216,10 @@ def main():
     parser.add_argument("--url", default="https://dev.bg/company/jobs/ml-ai-data/", help="Start URL to scrape")
     parser.add_argument("--batch-size", type=int, default=10, help="Jobs per batch (default: 10)")
     parser.add_argument("--max-pages", type=int, default=5, help="Maximum listing pages to scan for NEW jobs")
-    parser.add_argument("--db", default="data/jobs.db", help="Path to SQLite database")
-    parser.add_argument("--profile", default="data/candidate_profile.json", help="Candidate profile JSON")
-    parser.add_argument("--preferences", default="data/candidate_preferences.json", help="Candidate preferences JSON")
-    parser.add_argument("--cv", default="data/cv.pdf", help="Path to candidate CV PDF/DOCX")
+    parser.add_argument("--db", default=str(jobs_db_path()), help="Path to SQLite database")
+    parser.add_argument("--profile", default=str(profile_path()), help="Candidate profile JSON")
+    parser.add_argument("--preferences", default=str(preferences_path()), help="Candidate preferences JSON")
+    parser.add_argument("--cv", default=str(profile_path().parent / "cv" / "candidate.pdf"), help="Path to candidate CV PDF/DOCX")
     parser.add_argument("--email", default="", help="Candidate email for application forms")
     parser.add_argument("--name", default="", help="Candidate full name")
     parser.add_argument("--model", default="qwen2.5:7b", help="Ollama model name")

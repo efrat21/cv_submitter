@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from job_agent.config import DATA_DIR
+from job_agent.config import letters_dir
 from job_agent.database import JobDatabase
 from job_agent.llm.cover_letter import CoverLetterAgent, slugify
 from job_agent.models import CandidateProfile, FinalDecision
@@ -47,7 +47,7 @@ def generate_cover_letter(
         confidence=int(row[2] or 0),
         rationale=row[1] or "Previously recommended for human review",
     )
-    destination = output_dir or DATA_DIR / "cover_letters"
+    destination = output_dir or letters_dir()
     path = destination / f"{slugify(job.company)}_{slugify(job.title)}.md"
     cover_letter_agent = agent or CoverLetterAgent()
     content = cover_letter_agent.run(

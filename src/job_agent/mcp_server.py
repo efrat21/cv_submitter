@@ -7,7 +7,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from job_agent.config import DEFAULT_DB_PATH
+from job_agent.config import jobs_db_path
 from job_agent.database import JobDatabase
 
 mcp = MCPServer("jobs-db")
@@ -15,7 +15,7 @@ mcp = MCPServer("jobs-db")
 
 def _open_db() -> JobDatabase:
     path = os.environ.get("JOB_AGENT_DB_PATH")
-    db_path = Path(path) if path else DEFAULT_DB_PATH
+    db_path = Path(path) if path else jobs_db_path()
     return JobDatabase(db_path)
 
 

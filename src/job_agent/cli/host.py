@@ -63,7 +63,7 @@ def _parser() -> argparse.ArgumentParser:
         help="Evaluate stored human decisions with the configured local model",
     )
     regression.add_argument("--data-dir", default=None)
-    regression.add_argument("--db", default=str(DEFAULT_DB_PATH))
+    regression.add_argument("--db", default=None)
     regression.add_argument("--profile", default=None)
     regression.add_argument("--preferences", default=None)
     regression.add_argument("--model", default=None)

@@ -35,6 +35,46 @@ def set_data_dir(path: str | os.PathLike[str] | None = None) -> Path:
     return resolved
 
 
+def jobs_db_path() -> Path:
+    return resolve_data_dir() / "jobs.db"
+
+
+def profile_path() -> Path:
+    return resolve_data_dir() / "candidate_profile.json"
+
+
+def preferences_path() -> Path:
+    return resolve_data_dir() / "candidate_preferences.json"
+
+
+def daily_urls_path() -> Path:
+    return resolve_data_dir() / "daily_urls.txt"
+
+
+def cv_path(filename: str = "cv.txt") -> Path:
+    return resolve_data_dir() / "cv" / filename
+
+
+def letters_dir() -> Path:
+    return resolve_data_dir() / "letters"
+
+
+def oauth_client_path() -> Path:
+    return resolve_data_dir() / "secrets" / "client_secret.json"
+
+
+def gmail_token_path() -> Path:
+    return resolve_data_dir() / "secrets" / "token_gmail.json"
+
+
+def calendar_token_path() -> Path:
+    return resolve_data_dir() / "secrets" / "token_calendar.json"
+
+
+def logs_dir() -> Path:
+    return resolve_data_dir() / "logs"
+
+
 BASE_DIR = frozen_base_dir()
 DATA_DIR = resolve_data_dir()
 DEFAULT_DB_PATH = DATA_DIR / "jobs.db"

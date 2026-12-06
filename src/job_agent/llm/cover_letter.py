@@ -13,6 +13,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from ..models import CandidateProfile, FinalDecision, Job
+from ..config import jobs_db_path, letters_dir, profile_path
 
 log = logging.getLogger(__name__)
 from dotenv import load_dotenv
@@ -320,10 +321,10 @@ def strip_cover_letter(response:types.GenerateContentResponse):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate tailored cover letters for APPLY jobs.")
-    parser.add_argument("--decisions", default="data/decisions.json", help="Path to decisions.json")
-    parser.add_argument("--profile", default="data/candidate_profile.json", help="Path to candidate profile")
-    parser.add_argument("--db", default="data/jobs.db", help="Path to SQLite jobs.db")
-    parser.add_argument("--out-dir", default="data/cover_letters", help="Output directory for cover letters")
+    parser.add_argument("--decisions", default=str(profile_path().parent / "decisions.json"), help="Path to decisions.json")
+    parser.add_argument("--profile", default=str(profile_path()), help="Path to candidate profile")
+    parser.add_argument("--db", default=str(jobs_db_path()), help="Path to SQLite jobs.db")
+    parser.add_argument("--out-dir", default=str(letters_dir()), help="Output directory for cover letters")
     parser.add_argument("--model", default="gemini-3.8-flash", help="Gemini model name")
     parser.add_argument("--candidate-name", default="Efrat", help="Candidate full name")
     parser.add_argument("--fact-check", action="store_true", help="Enable fact-checking agent")

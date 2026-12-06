@@ -46,3 +46,27 @@ def test_runtime_hosts_do_not_use_repository_cwd() -> None:
         text = path.read_text(encoding="utf-8")
         for needle in forbidden_literals:
             assert needle not in text, f"{needle} remains in {path}"
+
+
+def test_runtime_source_has_no_repository_relative_data_paths() -> None:
+    source = Path(__file__).resolve().parents[1] / "src" / "job_agent"
+    forbidden_literals = (
+        '"data/',
+        "default=\"data/",
+        "sqlite3.connect(\"data/",
+    )
+    for path in source.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for needle in forbidden_literals:
+            assert needle not in text, f"{needle} remains in {path}"
+
+
+def test_cli_exposes_all_frozen_mcp_dispatchers() -> None:
+    from job_agent.cli.host import _parser
+
+    parser = _parser()
+    help_text = parser.format_help()
+
+    assert "mcp-jobs" in help_text
+    assert "mcp-workflow" in help_text
+    assert "mcp-tracking" in help_text

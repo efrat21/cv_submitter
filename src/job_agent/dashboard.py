@@ -13,6 +13,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from job_agent.config import jobs_db_path
+
 # Display order and descriptions for each action status
 STATUS_ORDER = [
     ("APPLIED", "Applied"),
@@ -130,7 +132,7 @@ def show_dashboard(db_path, recent: int = 5) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Applied vs. scraped jobs dashboard")
-    parser.add_argument("--db", default="data/jobs.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(jobs_db_path()), help="Path to SQLite database")
     parser.add_argument("--recent", type=int, default=5, help="How many recent applications to list")
     args = parser.parse_args()
 

@@ -4,6 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 from job_agent.models import Job, CandidateProfile, MatchResult
+from job_agent.config import jobs_db_path, profile_path
 
 
 # These are preliminary rules, not extracted job requirements.
@@ -320,15 +321,15 @@ def main():
     )
     parser.add_argument(
         "--profile",
-        default="data/candidate_profile.json",
+        default=str(profile_path()),
     )
     parser.add_argument(
         "--db",
-        default="data/jobs.db",
+        default=str(jobs_db_path()),
     )
     parser.add_argument(
         "--output",
-        default="data/match_results.json",
+        default=str(profile_path().parent / "match_results.json"),
     )
     args = parser.parse_args()
 
