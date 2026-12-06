@@ -24,7 +24,7 @@ from mcp.types import ElicitResult
 from ollama import Client as OllamaClient
 from openai import OpenAI
 
-from job_agent.config import BASE_DIR, DATA_DIR, DEFAULT_DB_PATH
+from job_agent.config import BASE_DIR, DATA_DIR, DEFAULT_DB_PATH, resolve_data_dir
 from job_agent.database import JobDatabase
 
 MAX_TOOL_CALLS_PER_TURN = 5
@@ -315,12 +315,24 @@ class MCPToolBridge:
     async def connect(self) -> AsyncGenerator["MCPToolBridge", None]:
         async with AsyncExitStack() as stack:
             for server_name in self.server_names:
-                params = StdioServerParameters(
-                    command=sys.executable,
-                    args=["-m", SERVER_MODULES[server_name]],
-                    cwd=BASE_DIR,
-                    env=os.environ.copy(),
-                )
+                if getattr(sys, "frozen", False):
+                    subcommand = {
+                        "jobs_db": "mcp-jobs",
+                        "workflow": "mcp-workflow",
+                        "tracking": "mcp-tracking",
+                    }[server_name]
+                    params = StdioServerParameters(
+                        command=sys.executable,
+                        args=[subcommand],
+                        cwd=str(Path(sys.executable).resolve().parent),
+                        env=os.environ.copy(),
+                    )
+                else:
+                    params = StdioServerParameters(
+                        command=sys.executable,
+                        args=["-m", SERVER_MODULES[server_name]],
+                        env=os.environ.copy(),
+                    )
                 read_stream, write_stream = await stack.enter_async_context(
                     stdio_client(params)
                 )
@@ -403,7 +415,7 @@ def _tool_result_text(result: Any) -> str:
 
 def _audit_tool_call(name: str, status: str) -> None:
     path = os.environ.get("JOB_AGENT_DB_PATH")
-    db = JobDatabase(Path(path) if path else DEFAULT_DB_PATH)
+    db = JobDatabase(Path(path) if path else resolve_data_dir() / "jobs.db")
     try:
         db.record_audit_event(
             "agent.tool_call",
@@ -419,7 +431,7 @@ def _trace_event(run_id: str, event: str, **details: Any) -> None:
     trace_path = Path(
         os.environ.get(
             "JOB_AGENT_TRACE_PATH",
-            DATA_DIR / "logs" / "agent_trace.jsonl",
+            resolve_data_dir() / "logs" / "agent_trace.jsonl",
         )
     )
     trace_path.parent.mkdir(parents=True, exist_ok=True)
@@ -557,16 +569,27 @@ async def interactive_chat(
 def _run_job_preparation(
     name: str, email: str, *, generate_remote_letters: bool = True
 ) -> None:
-    command = [
-        sys.executable,
-        "-m",
-        "job_agent.daily_routine",
-        "--no-review",
-        "--name",
-        name,
-        "--email",
-        email,
-    ]
+    if getattr(sys, "frozen", False):
+        command = [
+            sys.executable,
+            "daily",
+            "--no-review",
+            "--name",
+            name,
+            "--email",
+            email,
+        ]
+    else:
+        command = [
+            sys.executable,
+            "-m",
+            "job_agent.daily_routine",
+            "--no-review",
+            "--name",
+            name,
+            "--email",
+            email,
+        ]
     if not generate_remote_letters:
         command.append("--no-cover-letters")
     if os.environ.get("JOB_AGENT_DB_PATH"):
@@ -574,7 +597,7 @@ def _run_job_preparation(
     urls_file = os.environ.get("JOB_AGENT_DAILY_URLS_FILE")
     if urls_file:
         command.extend(["--urls-file", urls_file])
-    completed = subprocess.run(command, cwd=BASE_DIR, check=False)
+    completed = subprocess.run(command, check=False)
     if completed.returncode:
         raise RuntimeError(
             f"Daily job preparation failed with exit code {completed.returncode}"
