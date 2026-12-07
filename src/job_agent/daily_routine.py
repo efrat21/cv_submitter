@@ -209,9 +209,7 @@ def generate_missing_cover_letters(
     profile: CandidateProfile | None = None,
 ) -> Dict[str, int]:
     """Generate letters for every recommended job whose letter file is missing."""
-    stats = {"generated": 0, "errors": 0}
-    if args.no_cover_letters:
-        return stats
+    stats = {"generated": 0, "errors": 0, "skipped": 0}
 
     missing: List[Tuple[Job, Path]] = []
     for job in jobs_with_action(db, "RECOMMENDED"):
@@ -221,6 +219,22 @@ def generate_missing_cover_letters(
 
     if not missing:
         print("[INFO] No recommended jobs are missing cover letters.")
+        return stats
+
+    if args.no_cover_letters:
+        skip_reason = "disabled by request"
+    elif not load_config().get("remote", {}).get("cover_letter", False):
+        skip_reason = "remote cover-letter opt-in is off"
+    else:
+        skip_reason = ""
+    if skip_reason:
+        stats["skipped"] = len(missing)
+        print(
+            f"[INFO] Skipping {len(missing)} missing cover letter(s): {skip_reason}."
+        )
+        print(
+            f"[LETTERS] generated 0 | errors 0 | skipped {stats['skipped']}"
+        )
         return stats
 
     if profile is None:
@@ -250,7 +264,8 @@ def generate_missing_cover_letters(
             stats["errors"] += 1
 
     print(
-        f"\n[LETTERS] generated {stats['generated']} | errors {stats['errors']}"
+        f"\n[LETTERS] generated {stats['generated']} | errors {stats['errors']} "
+        f"| skipped {stats['skipped']}"
     )
     return stats
 

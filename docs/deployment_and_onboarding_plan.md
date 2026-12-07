@@ -15,7 +15,7 @@ These carry over from the original plan because they are cheap and prevent real 
 - User data lives outside the install folder, so replacing the folder never touches it.
 - Secrets never appear in logs, chat transcripts, config summaries, or exported diagnostics. The app never asks for passwords, client secrets, or tokens in chat.
 - Gmail and Calendar scopes are requested separately, only for services the user selects.
-- Remote processing (Gemini cover letters or any remote chat provider) is an explicit opt-in and is off by default.
+- Gemini cover-letter generation is enabled by default and sends the candidate profile and job details to Gemini. The user can disable it in setup. Remote chat and remote evaluation remain off unless explicitly enabled.
 - Existing safeguards are unchanged: no automatic application submission, no Gmail mutation, no calendar write without a separate explicit confirmation, no attendees or invitations.
 - Failures are never reported as success. A skipped, cancelled, or failed step is shown as such.
 
@@ -45,7 +45,7 @@ The data directory is resolved in this order: `--data-dir`, then `JOB_AGENT_DATA
 - `config.json` carries a `schema_version` field. Loading an older version runs a migration that keeps a backup (`config.json.bak`) first.
 - Editable preferences (name, email, websites, opt-ins) are separate from credentials and tokens.
 - Writes are atomic: write to a temp file, then replace. A crash never leaves a half-written config.
-- Configuration fields include separate opt-ins for remote chat, remote evaluation, and remote cover-letter generation. Remote chat is never inferred from a cover-letter opt-in and cover-letter opt-in is never inferred from chat opt-in.
+- Configuration fields include separate settings for remote chat, remote evaluation, and remote cover-letter generation. Remote chat is never inferred from a cover-letter setting and the cover-letter setting is never inferred from chat.
 
 ### 3.3 Existing website list
 
@@ -105,21 +105,21 @@ The wizard is deterministic application code, not something the language model h
 1. Short statement of the privacy model: local storage, read-only Gmail, confirmed calendar writes, applications never auto-submitted.
 2. Name: required, non-empty. Used for application drafts and form prefill.
 3. Email address: basic format validation. Used for form prefill and as a hint only. The app never infers or silently selects a Google account.
-4. Remote processing opt-in (Gemini cover letters or remote chat): state plainly what text is sent and to whom. Default is off.
+4. **Remote cover letters.** Explain that generation is enabled by default, and that the candidate profile and job details are sent to Gemini. Let the user keep it enabled or turn it off. Remote chat and evaluation remain off unless separately enabled.
 
 5. **Candidate profile and CV.** Evaluation and application drafting need a candidate profile and preferences. Setup asks the user to provide a CV or import an existing `candidate_profile.json`. Candidate preferences are always collected interactively in the setup wizard and saved to `candidate_preferences.json`; the wizard never infers these preferences from a CV or from job history.
 
    When `candidate_preferences.json` already exists, setup loads it, shows a summary, and offers keep, edit, or replace. In edit mode, each preference section can be changed independently. Cancel or failure leaves the existing file unchanged until the complete section is confirmed and atomically saved.
 
-**Remote defaults.** The README and CLI currently generate Gemini cover letters by default. Before release every remote LLM call defaults to off, and scheduled or daily tasks skip remote steps unless the matching opt-in is recorded in `config.json`.
+**Remote defaults.** Gemini cover-letter generation remains enabled by default, matching the existing README and CLI behavior; users can disable it in setup or with the daily command's opt-out flag. Remote chat and evaluation remain off by default, and scheduled tasks must respect the matching settings in `config.json`.
 
 The profile section presents a separate choice for each LLM capability:
 
 - Remote chat provider: off, Ollama, or an OpenAI-compatible endpoint.
 - Remote job-evaluation provider: off or an OpenAI-compatible endpoint.
-- Remote cover-letter provider: off or Gemini.
+- Remote cover-letter provider: Gemini by default, or off.
 
-The wizard explains the exact profile, job, email, or chat text sent to the selected provider and where processing occurs. A remote provider is disabled until that provider's opt-in is confirmed. Local Ollama remains opt-in-free because it processes data locally, but setup and doctor report it if it is unavailable.
+The wizard explains the exact profile and job text sent to Gemini and where processing occurs. Remote chat and evaluation providers stay disabled until their separate opt-ins are confirmed. Local Ollama remains opt-in-free because it processes data locally, but setup and doctor report it if it is unavailable.
 
 CV handling:
 
@@ -195,10 +195,10 @@ Remote processing is capability-specific and applies to every LLM entry point, i
 | Interactive chat | Off for remote providers | Ollama | OpenAI-compatible endpoint |
 | Job fit evaluation | Off for remote providers | Ollama | OpenAI-compatible endpoint |
 | Regression evaluation | Off for remote providers | Ollama | OpenAI-compatible endpoint |
-| Cover-letter generation | Off | No remote call; local provider support may be added only in a later release | Gemini |
-| MCP text-generation tools | Off for remote providers | Ollama when the tool supports it | The matching explicitly opted-in remote provider |
+| Cover-letter generation | On by default; can be disabled | No remote call; local provider support may be added only in a later release | Gemini |
+| MCP text-generation tools | The matching capability's setting | Ollama when the tool supports it | The matching remote provider |
 
-Each remote call must verify the matching opt-in immediately before processing. The user-facing output must name the provider and say whether a profile, CV, job description, email text, or chat history was sent. Provider credentials are read from environment variables or the protected secrets location and are never stored in `config.json` or printed.
+Each remote call must verify the matching capability setting immediately before processing. The user-facing output must name the provider and say whether a profile, CV, job description, email text, or chat history was sent. Provider credentials are read from environment variables or the protected secrets location and are never stored in `config.json` or printed.
 
 An expired or missing remote credential produces a skip or explicit failure for that usage; it must not fall back to an unsuspected local or remote provider. A missing local Ollama service likewise produces a clear failure or skip, never a silent success.
 
@@ -242,7 +242,7 @@ Upgrade, migration, and rollback acceptance:
 
 The evaluation and chat workflows depend on a separate Ollama service, which the zip does not contain. Users install Ollama themselves from the official site. `setup` and `doctor` detect whether it is reachable and whether the configured model is present, and print the install link and the model pull command if not. The app never installs Ollama silently.
 
-A remote chat, evaluation, or cover-letter provider is an alternative enabled only through that capability's explicit opt-in. The README states which data each option sends off the machine.
+Remote chat and evaluation require their capability-specific opt-ins. Gemini cover-letter generation is enabled by default and can be disabled in setup or with `--no-remote-letters`; setup and the README state that candidate profile and job details are sent to Gemini.
 
 ## 7. Google OAuth provisioning
 
@@ -299,8 +299,8 @@ Prove the riskiest assumptions first, on a clean Windows VM with a non-admin use
 
 - Fresh, partially configured, and existing-user (with `daily_urls.txt`) profiles all behave correctly.
 - Cancelled OAuth, revoked tokens, expired refresh tokens, invalid and unsupported URLs, network failure, and interrupted setup produce clear errors and leave existing config intact.
-- No application is submitted automatically; no Gmail message is modified; no calendar event is created without explicit confirmation; no remote data transfer occurs unless the user opted in.
-- Remote chat, evaluation, and cover-letter opt-ins are independently enforced across chat, CLI, daily, MCP, and regression entry points.
+- No application is submitted automatically; no Gmail message is modified; no calendar event is created without explicit confirmation. Remote chat and evaluation data are transferred only when separately enabled; cover-letter profile and job data are sent to Gemini by default, with a clear setup choice and opt-out.
+- Remote chat and evaluation opt-ins, plus the independently configurable cover-letter setting, are enforced across chat, CLI, daily, MCP, and regression entry points.
 - A remote credential failure skips or fails only the affected usage and does not silently fall back to a provider.
 - The wizard accepts an existing profile/preferences pair or imports and reviews a CV-derived profile, and reports evaluation as unavailable until candidate data is complete.
 - The profile setup fills `candidate_preferences.json` through deterministic interactive prompts, not through the chat model. Re-running setup preserves existing values, supports field-level editing/removal, validates input, and atomically replaces the file only after confirmation.
@@ -321,10 +321,10 @@ Prove the riskiest assumptions first, on a clean Windows VM with a non-admin use
 | Chromium bundled or installed on first use | Install on first use into the data root | First-run download fails for users |
 | OAuth provisioning | Per-user client file; Workspace "Internal" if users share an org | Users find the how-to too hard |
 | Unsupported job boards | Reject with a clear message | A new adapter is built |
-| Remote cover-letter generation | Off by default, explicit opt-in | A broader release is considered |
+| Remote cover-letter generation | On by default, with a clear opt-out | Reconsider if users want local-only letters |
 | Code signing and installer | Deferred | The user base grows beyond known IT users |
 | Ollama dependency | Users install it separately; setup and doctor detect it | Users struggle with the install, or a remote provider becomes the default |
-| Remote letter default | Change from on to off before release, including scheduled tasks | Never, unless the privacy model changes |
+| Remote letter default | Keep Gemini enabled by default; honor setup and scheduled-task opt-outs | Reconsider if users want local-only letters |
 | Remote chat provider | Off for remote providers; Ollama is the local default | A tested remote-provider setup is needed |
 | Remote evaluation provider | Off for remote providers; Ollama is the local default | A later release compares remote evaluation quality |
 

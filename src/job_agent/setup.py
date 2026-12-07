@@ -34,6 +34,33 @@ def _cancelled(value: str) -> bool:
     return value.strip().casefold() in {"cancel", "q", "quit", "ctrl+c"}
 
 
+def _configure_remote_cover_letters(
+    config: dict,
+    *,
+    input_fn: InputFn | None = None,
+) -> bool:
+    remote = config.setdefault("remote", {})
+    enabled = bool(remote.get("cover_letter", True))
+    state = "enabled" if enabled else "disabled"
+    choice = "Y/n" if enabled else "y/N"
+    answer = _input(
+        "Remote cover letters are currently "
+        f"{state}; they send your candidate profile and job details to Gemini. "
+        f"Enable? [{choice}]: ",
+        input_fn,
+    ).strip().casefold()
+    if _cancelled(answer):
+        raise KeyboardInterrupt
+    if answer in {"y", "yes", "on"}:
+        enabled = True
+    elif answer in {"n", "no", "off"}:
+        enabled = False
+    elif answer:
+        raise ValueError("Remote cover-letter choice must be yes or no")
+    remote["cover_letter"] = enabled
+    return enabled
+
+
 def validate_email(value: str) -> bool:
     value = value.strip()
     return "@" in value and "." in value.rsplit("@", 1)[-1]
@@ -223,6 +250,11 @@ def setup_profile(
     if not validate_email(email):
         raise ValueError("A valid email address is required")
 
+    cover_letters_enabled = _configure_remote_cover_letters(
+        config,
+        input_fn=input_fn,
+    )
+
     candidate_profile = profile_path()
     profile_source: str | Path | None = None
     if candidate_profile.is_file():
@@ -299,6 +331,7 @@ def setup_profile(
     return {
         "name": name,
         "email": email,
+        "remote_cover_letters": cover_letters_enabled,
         "candidate_profile": (
             str(candidate_profile) if candidate_profile.is_file() else "unavailable"
         ),

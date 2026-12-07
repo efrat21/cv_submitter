@@ -95,7 +95,7 @@ def default_config() -> Dict[str, Any]:
         "remote": {
             "chat": False,
             "evaluation": False,
-            "cover_letter": False,
+            "cover_letter": True,
         },
         "providers": {
             "chat": "ollama",

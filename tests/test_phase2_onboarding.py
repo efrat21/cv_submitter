@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 
-def test_config_save_is_atomic_and_remote_defaults_are_off(tmp_path, monkeypatch) -> None:
+def test_config_save_is_atomic_with_capability_specific_remote_defaults(
+    tmp_path,
+    monkeypatch,
+) -> None:
     from job_agent import config
 
     monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
@@ -15,12 +18,28 @@ def test_config_save_is_atomic_and_remote_defaults_are_off(tmp_path, monkeypatch
     assert loaded["remote"] == {
         "chat": False,
         "evaluation": False,
-        "cover_letter": False,
+        "cover_letter": True,
     }
     loaded["name"] = "Candidate"
     config.save_config(loaded)
     assert json.loads(config.config_path().read_text(encoding="utf-8"))["name"] == "Candidate"
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_setup_cover_letter_setting_defaults_on_but_can_be_disabled() -> None:
+    from job_agent.config import default_config
+    from job_agent.setup import _configure_remote_cover_letters
+
+    config = default_config()
+    assert _configure_remote_cover_letters(config, input_fn=lambda _prompt: "") is True
+    assert config["remote"]["cover_letter"] is True
+
+    assert (
+        _configure_remote_cover_letters(config, input_fn=lambda _prompt: "no")
+        is False
+    )
+    assert config["remote"]["cover_letter"] is False
+    assert _configure_remote_cover_letters(config, input_fn=lambda _prompt: "") is False
 
 
 def test_preferences_replace_is_atomic_and_validates_required_role(tmp_path, monkeypatch) -> None:
@@ -96,9 +115,64 @@ def test_cover_letter_generation_requires_matching_opt_in(tmp_path, monkeypatch)
     from job_agent.llm.cover_letter import CoverLetterAgent
 
     monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
+    runtime_config = config.default_config()
+    runtime_config["remote"]["cover_letter"] = False
+    config.save_config(runtime_config)
     agent = CoverLetterAgent()
     with pytest.raises(PermissionError, match="cover-letter"):
         agent.generate("test prompt")
+
+
+def test_cover_letter_generation_retries_503_once_but_not_other_api_errors(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from google.genai.errors import APIError, ServerError
+
+    from job_agent import config
+    from job_agent.llm.cover_letter import CoverLetterAgent
+
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
+    config.save_config(config.default_config())
+    sleep_calls = []
+    monkeypatch.setattr("job_agent.llm.cover_letter.time.sleep", sleep_calls.append)
+
+    class FakeModels:
+        def __init__(self, error):
+            self.error = error
+            self.calls = 0
+
+        def generate_content(self, **_kwargs):
+            self.calls += 1
+            if self.calls == 1 and self.error:
+                raise self.error
+            return SimpleNamespace(text='{"full_letter": "Draft letter"}')
+
+    agent = object.__new__(CoverLetterAgent)
+    agent.model = "gemini-test"
+    agent.temperature = 0.3
+    agent.num_ctx = 8192
+    models = FakeModels(
+        ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE"}})
+    )
+    agent.client = SimpleNamespace(models=models)
+
+    assert agent.generate("test prompt") == "Draft letter"
+    assert models.calls == 2
+    assert sleep_calls == [1]
+
+    non_retryable_agent = object.__new__(CoverLetterAgent)
+    non_retryable_agent.model = "gemini-test"
+    non_retryable_agent.temperature = 0.3
+    non_retryable_agent.num_ctx = 8192
+    non_retryable_models = FakeModels(APIError(429, {"error": {"code": 429}}))
+    non_retryable_agent.client = SimpleNamespace(models=non_retryable_models)
+
+    with pytest.raises(APIError):
+        non_retryable_agent.generate("test prompt")
+    assert non_retryable_models.calls == 1
 
 
 def test_candidate_profile_import_validates_and_writes_atomically(tmp_path) -> None:

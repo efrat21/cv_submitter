@@ -12,6 +12,14 @@ def test_daily_routine_backfills_only_missing_recommended_letters(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    from job_agent import config
+
+    data_dir = tmp_path / "runtime"
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(data_dir))
+    runtime_config = config.default_config()
+    runtime_config["remote"]["cover_letter"] = True
+    config.save_config(runtime_config)
+
     db = JobDatabase(tmp_path / "jobs.db")
     recommended_urls = [
         "https://jobs.example/recommended-1",
@@ -59,13 +67,61 @@ def test_daily_routine_backfills_only_missing_recommended_letters(
     try:
         result = daily_routine.generate_missing_cover_letters(args, db, profile)
 
-        assert result == {"generated": 1, "errors": 0}
+        assert result == {"generated": 1, "errors": 0, "skipped": 0}
         assert generated_urls == [recommended_urls[0]]
         assert (tmp_path / "letters" / "recommended-1.md").is_file()
 
         second_result = daily_routine.generate_missing_cover_letters(args, db, profile)
-        assert second_result == {"generated": 0, "errors": 0}
+        assert second_result == {"generated": 0, "errors": 0, "skipped": 0}
         assert generated_urls == [recommended_urls[0]]
+    finally:
+        db.close()
+
+
+def test_daily_routine_skips_missing_letters_when_remote_opt_in_is_off(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+) -> None:
+    from job_agent import config
+
+    data_dir = tmp_path / "runtime"
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(data_dir))
+    runtime_config = config.default_config()
+    runtime_config["remote"]["cover_letter"] = False
+    config.save_config(runtime_config)
+    db = JobDatabase(tmp_path / "jobs.db")
+    db.save_job(
+        {
+            "url": "https://jobs.example/recommended",
+            "title": "Engineer",
+            "company": "Example",
+            "description": "Python role",
+        }
+    )
+    db.record_action("https://jobs.example/recommended", "RECOMMENDED")
+    monkeypatch.setattr(
+        daily_routine,
+        "letter_path_for",
+        lambda _job: tmp_path / "missing-letter.md",
+    )
+
+    def fail_if_constructed():
+        raise AssertionError("Cover-letter provider should not be initialized")
+
+    monkeypatch.setattr(daily_routine, "CoverLetterAgent", fail_if_constructed)
+    args = SimpleNamespace(
+        no_cover_letters=False,
+        name="Candidate",
+        profile="missing-profile.json",
+    )
+    try:
+        result = daily_routine.generate_missing_cover_letters(args, db)
+
+        assert result == {"generated": 0, "errors": 0, "skipped": 1}
+        output = capsys.readouterr().out
+        assert "remote cover-letter opt-in is off" in output
+        assert "generated 0 | errors 0 | skipped 1" in output
     finally:
         db.close()
 

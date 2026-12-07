@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 from dotenv import load_dotenv
 load_dotenv()
 from google import genai
+from google.genai.errors import APIError
 from google.genai import types 
 
 COVER_LETTER_SCHEMA: Dict[str, Any] = {
@@ -263,14 +264,29 @@ class CoverLetterAgent:
         )
         start = time.perf_counter()
 
-        interaction = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
+        generation_config = types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT_writer,
             temperature=self.temperature,
-            ),
         )
+        try:
+            interaction = self.client.models.generate_content(
+                model=self.model,
+                contents=prompt,
+                config=generation_config,
+            )
+        except APIError as exc:
+            if exc.code != 503:
+                raise
+            print(
+                "[WARN] Gemini returned 503 UNAVAILABLE; retrying once in 1 second.",
+                flush=True,
+            )
+            time.sleep(1)
+            interaction = self.client.models.generate_content(
+                model=self.model,
+                contents=prompt,
+                config=generation_config,
+            )
 
         print(
             f"[TIMING] cover-letter call completed in "
