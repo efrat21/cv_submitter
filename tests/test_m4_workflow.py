@@ -13,9 +13,11 @@ from job_agent.models import (
     CandidatePreferences,
     CandidateProfile,
     FinalDecision,
+    LLMDecision,
     Job,
     MatchResult,
 )
+from job_agent.llm.decision_agent import apply_guardrails
 from job_agent.mcp_servers import application_review, cover_letters, evaluator, host
 
 
@@ -134,6 +136,51 @@ def test_evaluation_persists_recommendation_without_changing_human_action(
         ).fetchone()[0] == 1
     finally:
         db.close()
+
+
+@pytest.mark.parametrize(
+    ("job_work_model", "expected_decision"),
+    [
+        ("Fully Remote", "APPLY"),
+        ("Remote", "APPLY"),
+        ("Hybrid", "APPLY"),
+        ("On-site", "SKIP"),
+    ],
+)
+def test_work_model_guardrail_normalizes_common_labels(
+    job_work_model: str,
+    expected_decision: str,
+) -> None:
+    job = Job(
+        url=JOB_URL,
+        title="AI Engineer",
+        company="Example Corp",
+        description="Build Python and machine learning systems.",
+        work_model=job_work_model,
+    )
+    match = MatchResult(job=job)
+    llm_decision = LLMDecision(
+        role_fit="strong",
+        seniority_fit="good",
+        location_fit="good",
+        hard_blockers=[],
+        critical_missing_skills=[],
+        reasons_for=["Relevant experience"],
+        reasons_against=[],
+        confidence=95,
+        decision="APPLY",
+        rationale="Strong match",
+    )
+
+    decision, overrides = apply_guardrails(
+        llm_decision,
+        CandidatePreferences(work_models=["remote", "hybrid"]),
+        match,
+        min_confidence=70,
+    )
+
+    assert decision == expected_decision
+    assert (not overrides) is (expected_decision == "APPLY")
 
 
 def test_evaluation_errors_are_not_saved_as_skip(tmp_path: Path) -> None:

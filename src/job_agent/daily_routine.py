@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from job_agent.config import (
     daily_urls_path,
     jobs_db_path,
+    load_config,
     logs_dir,
     preferences_path,
     profile_path,
@@ -93,6 +94,15 @@ def read_urls(args: argparse.Namespace) -> List[Tuple[str, Optional[str]]]:
             line = re.split(r"\s+#", line, maxsplit=1)[0]  # trailing " # comment"
             url, _, cv = line.partition("|")
             entries.append((url.strip(), cv.strip().strip('"') or None))
+
+    configured_urls = load_config().get("websites", [])
+    if not isinstance(configured_urls, list):
+        raise ValueError("config.json websites must be a list of URLs")
+    entries.extend(
+        (url.strip(), None)
+        for url in configured_urls
+        if isinstance(url, str) and url.strip()
+    )
 
     seen, unique = set(), []
     for url, cv in entries:
@@ -324,8 +334,25 @@ def main() -> None:
             if not targets and not args.skip_scrape:
                 sys.exit(f"No URLs given. Pass --url or create {args.urls_file} (one URL per line).")
 
-            profile = CandidateProfile.from_dict(load_json(args.profile))
-            prefs = CandidatePreferences.from_dict(load_json(args.preferences))
+            for label, path, setup_hint in (
+                (
+                    "Candidate profile",
+                    args.profile,
+                    "run `job-agent setup profile` and import your candidate_profile.json",
+                ),
+                (
+                    "Candidate preferences",
+                    args.preferences,
+                    "run `job-agent setup profile` to complete preference setup",
+                ),
+            ):
+                if not Path(path).is_file():
+                    sys.exit(f"{label} not found at {path}; {setup_hint}.")
+            try:
+                profile = CandidateProfile.from_dict(load_json(args.profile))
+                prefs = CandidatePreferences.from_dict(load_json(args.preferences))
+            except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+                sys.exit(f"Candidate profile or preferences could not be loaded: {exc}")
             agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence)
 
             if not args.skip_scrape:

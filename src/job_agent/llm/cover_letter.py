@@ -248,6 +248,13 @@ class CoverLetterAgent:
         prompt: str,
     ):
         """Call LLM (LLama or Gemini) and return a populated CoverLetter instance."""
+        from job_agent.config import load_config
+        config = load_config()
+        if not bool(config.get("remote", {}).get("cover_letter", False)):
+            raise PermissionError(
+                "Remote cover-letter generation is disabled. "
+                "Enable the cover-letter opt-in in setup before transferring candidate/job data."
+            )
 
         print(
             f"[TIMING] Cover letter started | model={self.model} "

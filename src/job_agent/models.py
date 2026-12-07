@@ -106,6 +106,7 @@ class CandidatePreferences:
     max_required_years: Optional[float] = None
     deal_breakers: List[str] = field(default_factory=list)
     strong_skills: List[str] = field(default_factory=list)
+    medium_skills: List[str] = field(default_factory=list)
     learning_skills: List[str] = field(default_factory=list)
     notes: str = ""
 
@@ -119,17 +120,29 @@ class CandidatePreferences:
 
         work_models = list(raw.get("work_models") or [])
         if not work_models and isinstance(raw.get("preferences"), dict):
+            aliases = {
+                "remote": "remote",
+                "fully remote": "remote",
+                "hybrid": "hybrid",
+                "onsite": "onsite",
+                "on-site": "onsite",
+                "office": "onsite",
+            }
             for model_name, enabled in raw["preferences"].items():
-                if enabled and model_name not in work_models:
-                    work_models.append(model_name)
+                normalized = aliases.get(str(model_name).strip().casefold())
+                if enabled and normalized and normalized not in work_models:
+                    work_models.append(normalized)
 
         avoid_roles = list(raw.get("avoid_roles") or raw.get("avoid") or [])
 
         strong_skills = list(raw.get("strong_skills") or [])
+        medium_skills = list(raw.get("medium_skills") or [])
         learning_skills = list(raw.get("learning_skills") or [])
         if isinstance(raw.get("skills"), dict):
             if not strong_skills:
                 strong_skills = list(raw["skills"].get("strong") or [])
+            if not medium_skills:
+                medium_skills = list(raw["skills"].get("medium") or [])
             if not learning_skills:
                 learning_skills = list(raw["skills"].get("learning") or [])
 
@@ -141,6 +154,7 @@ class CandidatePreferences:
             max_required_years=float(max_years) if max_years is not None else None,
             deal_breakers=list(raw.get("deal_breakers") or []),
             strong_skills=strong_skills,
+            medium_skills=medium_skills,
             learning_skills=learning_skills,
             notes=raw.get("notes", ""),
         )

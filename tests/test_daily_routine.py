@@ -68,3 +68,57 @@ def test_daily_routine_backfills_only_missing_recommended_letters(
         assert generated_urls == [recommended_urls[0]]
     finally:
         db.close()
+
+
+def test_read_urls_uses_configured_websites_when_daily_file_is_missing(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from job_agent import config
+
+    data_dir = tmp_path / "runtime"
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(data_dir))
+    config.save_config(
+        {
+            **config.default_config(),
+            "websites": ["https://dev.bg/company/jobs/python/"],
+        }
+    )
+    args = SimpleNamespace(url=[], urls_file=str(tmp_path / "missing-daily-urls.txt"))
+
+    assert daily_routine.read_urls(args) == [
+        ("https://dev.bg/company/jobs/python/", None)
+    ]
+
+
+def test_read_urls_merges_and_deduplicates_cli_file_and_config(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from job_agent import config
+
+    data_dir = tmp_path / "runtime"
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(data_dir))
+    config.save_config(
+        {
+            **config.default_config(),
+            "websites": [
+                "https://dev.bg/company/jobs/python/",
+                "https://jobs.bg/job/senior-engineer",
+            ],
+        }
+    )
+    urls_file = tmp_path / "daily_urls.txt"
+    urls_file.write_text(
+        "https://dev.bg/company/jobs/python/ | cv.pdf\n",
+        encoding="utf-8",
+    )
+    args = SimpleNamespace(
+        url=["https://dev.bg/company/jobs/python/"],
+        urls_file=str(urls_file),
+    )
+
+    assert daily_routine.read_urls(args) == [
+        ("https://dev.bg/company/jobs/python/", None),
+        ("https://jobs.bg/job/senior-engineer", None),
+    ]

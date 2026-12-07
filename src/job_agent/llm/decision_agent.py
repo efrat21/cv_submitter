@@ -49,6 +49,21 @@ def _row_tokens(row: Dict[str, Any]) -> set:
     return tokens
 
 
+def _normalize_work_model(value: str) -> str:
+    normalized = " ".join(
+        value.casefold().replace("_", " ").replace("-", " ").split()
+    )
+    aliases = {
+        "fully remote": "remote",
+        "work from home": "remote",
+        "wfh": "remote",
+        "hybrid remote": "hybrid",
+        "on site": "onsite",
+        "office": "onsite",
+    }
+    return aliases.get(normalized, normalized)
+
+
 def select_examples(history: History, match: MatchResult, per_class: int = 4) -> History:
     """Pick the most similar past APPLIED and SKIPPED jobs (title + tag overlap).
 
@@ -114,10 +129,11 @@ def apply_guardrails(
         for bad in prefs.avoid_roles:
             if bad.lower() in title:
                 overrides.append(f"title matches avoid_role '{bad}'")
-        work_model = (match.job.work_model or "").lower()
-        if work_model and prefs.work_models and work_model not in [
-            w.lower() for w in prefs.work_models
-        ]:
+        work_model = _normalize_work_model(match.job.work_model or "")
+        preferred_models = {
+            _normalize_work_model(model) for model in prefs.work_models
+        }
+        if work_model and preferred_models and work_model not in preferred_models:
             overrides.append(f"work model '{match.job.work_model}' not in preferences")
 
         # Learned from your history: identical posting already decided

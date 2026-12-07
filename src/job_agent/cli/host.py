@@ -25,6 +25,16 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     chat = commands.add_parser("chat", help="Start interactive natural-language MCP chat")
     chat.add_argument("--data-dir", default=None)
+    setup = commands.add_parser("setup", help="Guided setup wizard")
+    setup.add_argument("section", nargs="?", choices=("profile", "google", "websites"))
+    setup.add_argument("--data-dir", default=None)
+    doctor = commands.add_parser("doctor", help="Check installation and data health")
+    doctor.add_argument("--data-dir", default=None)
+    export_logs = commands.add_parser("export-logs", help="Export redacted diagnostic logs")
+    export_logs.add_argument("destination")
+    export_logs.add_argument("--data-dir", default=None)
+    browser = commands.add_parser("install-browser", help="Install Playwright Chromium")
+    browser.add_argument("--data-dir", default=None)
 
     daily = commands.add_parser(
         "daily", help="Prepare jobs, sync email, and print the local digest"
@@ -50,7 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     daily.add_argument(
         "--no-remote-letters",
         action="store_true",
-        help="Skip cloud cover-letter generation (enabled by default; sends candidate/job data to Gemini)",
+        help="Skip cloud cover-letter generation",
     )
     daily.add_argument(
         "--no-cover-letters",
@@ -79,7 +89,44 @@ def _parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = _parser().parse_args()
-    set_data_dir(args.data_dir)
+    sub_data_dir = getattr(args, "data_dir", None)
+    set_data_dir(sub_data_dir or args.data_dir)
+    if args.command == "setup":
+        from job_agent.setup import run_setup
+        try:
+            result = run_setup(args.section)
+        except KeyboardInterrupt:
+            print("Setup cancelled; existing configuration was left unchanged.")
+            sys.exit(1)
+        except (ValueError, FileNotFoundError, json.JSONDecodeError) as exc:
+            print(f"Setup failed: {exc}")
+            sys.exit(1)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    if args.command == "doctor":
+        from job_agent.diagnostics import run_doctor
+        checks, exit_code = run_doctor()
+        for check in checks:
+            print(f"{check['status']}: {check['name']} - {check['detail']}")
+        sys.exit(exit_code)
+    if args.command == "export-logs":
+        from job_agent.diagnostics import export_logs
+        try:
+            target = export_logs(args.destination)
+        except Exception as exc:
+            print(f"Log export failed: {exc}")
+            sys.exit(1)
+        print(str(target))
+        return
+    if args.command == "install-browser":
+        from job_agent.diagnostics import install_browser
+        try:
+            result = install_browser()
+        except Exception as exc:
+            print(f"Browser install failed: {exc}")
+            sys.exit(1)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     if args.command == "mcp-jobs":
         from job_agent.mcp_server import main as mcp_main
         mcp_main()
@@ -96,15 +143,16 @@ def main() -> None:
         asyncio.run(interactive_chat())
         return
     if args.command == "daily":
+        from job_agent.config import load_config
+        remote_letters = bool(load_config().get("remote", {}).get("cover_letter", False))
         result = asyncio.run(
             daily_mode(
                 name=args.name,
                 email=args.email,
                 skip_job_prep=args.skip_job_prep,
                 skip_email_sync=args.skip_email_sync,
-                generate_remote_letters=not (
-                    args.no_remote_letters or args.no_cover_letters
-                ),
+                generate_remote_letters=remote_letters
+                and not (args.no_remote_letters or args.no_cover_letters),
             )
         )
         if args.skip_email_sync:
