@@ -58,6 +58,13 @@ def cv_path(filename: str = "cv.txt") -> Path:
     return resolve_data_dir() / "cv" / filename
 
 
+def default_cv_upload_path() -> Path:
+    configured = load_config().get("cv_upload_path")
+    if isinstance(configured, str) and configured.strip():
+        return Path(configured).expanduser()
+    return cv_path("candidate.pdf")
+
+
 def letters_dir() -> Path:
     return resolve_data_dir() / "letters"
 
@@ -91,6 +98,7 @@ def default_config() -> Dict[str, Any]:
         "schema_version": 1,
         "name": "",
         "email": "",
+        "cv_upload_path": "",
         "websites": [],
         "remote": {
             "chat": False,

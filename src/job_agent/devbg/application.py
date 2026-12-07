@@ -22,7 +22,6 @@ import argparse
 import asyncio
 import re
 from pathlib import Path
-from typing import Iterable
 
 from playwright.async_api import (
     BrowserContext,
@@ -31,6 +30,8 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
     async_playwright,
 )
+
+from job_agent.config import default_cv_upload_path
 
 
 # Only fill fields whose accessible name/placeholder clearly suggests the value.
@@ -74,59 +75,53 @@ async def first_visible(locator: Locator) -> Locator | None:
 
 async def find_field(page: Page, pattern: re.Pattern[str]) -> Locator | None:
     """Find a visible text input/textarea by label, placeholder, or name."""
-    # Prefer Playwright's accessible-label lookup.
-    for role in ("textbox",):
-        try:
-            locator = page.get_by_role(role, name=pattern)
-            found = await first_visible(locator)
-            if found is not None:
-                return found
-        except Exception:
-            pass
+    for frame in page.frames:
+        # Prefer Playwright's accessible-name and associated-label lookups.
+        for locator in (
+            frame.get_by_role("textbox", name=pattern),
+            frame.get_by_label(pattern),
+        ):
+            try:
+                found = await first_visible(locator)
+                if found is not None:
+                    return found
+            except Exception:
+                pass
 
-    # Labels are often more reliable than placeholder text.
-    try:
-        locator = page.get_by_label(pattern)
-        found = await first_visible(locator)
-        if found is not None:
-            return found
-    except Exception:
-        pass
-
-    # Fall back to common input attributes; never target hidden controls.
-    selectors = [
-        "input:not([type='hidden']):not([type='file'])",
-        "textarea",
-        "[contenteditable='true']",
-    ]
-    for selector in selectors:
-        locator = page.locator(selector)
-        try:
-            count = await locator.count()
-            for i in range(min(count, 100)):
-                field = locator.nth(i)
-                if not await field.is_visible() or not await field.is_enabled():
-                    continue
-                attrs = []
-                for attr in ("aria-label", "placeholder", "name", "id", "autocomplete"):
-                    try:
-                        attrs.append(await field.get_attribute(attr) or "")
-                    except Exception:
-                        pass
-                descriptor = " ".join(attrs)
-                if pattern.search(descriptor):
-                    return field
-                # For id/name, also inspect a matching associated label.
-                field_id = await field.get_attribute("id")
-                if field_id:
-                    try:
-                        label_text = await page.locator(f"label[for='{field_id}']").inner_text()
-                        if pattern.search(label_text):
-                            return field
-                    except Exception:
-                        pass
-        except Exception:
-            continue
+        # Fall back to common input attributes; never target hidden controls.
+        selectors = [
+            "input:not([type='hidden']):not([type='file'])",
+            "textarea",
+            "[contenteditable='true']",
+        ]
+        for selector in selectors:
+            locator = frame.locator(selector)
+            try:
+                count = await locator.count()
+                for i in range(min(count, 100)):
+                    field = locator.nth(i)
+                    if not await field.is_visible() or not await field.is_enabled():
+                        continue
+                    attrs = []
+                    for attr in ("aria-label", "placeholder", "name", "id", "autocomplete"):
+                        try:
+                            attrs.append(await field.get_attribute(attr) or "")
+                        except Exception:
+                            pass
+                    descriptor = " ".join(attrs)
+                    if pattern.search(descriptor):
+                        return field
+                    # For id/name, also inspect a matching associated label.
+                    field_id = await field.get_attribute("id")
+                    if field_id:
+                        try:
+                            label_text = await frame.locator(f"label[for='{field_id}']").inner_text()
+                            if pattern.search(label_text):
+                                return field
+                        except Exception:
+                            pass
+            except Exception:
+                continue
     return None
 
 
@@ -153,15 +148,18 @@ async def upload_cv(page: Page, cv_path: Path | None) -> bool:
         return False
 
     try:
-        file_inputs = page.locator("input[type='file']")
-        count = await file_inputs.count()
-        for i in range(count):
-            control = file_inputs.nth(i)
+        file_inputs = []
+        for frame in page.frames:
+            controls = frame.locator("input[type='file']")
+            file_inputs.extend(
+                controls.nth(i) for i in range(await controls.count())
+            )
+        for control in file_inputs:
             # File inputs can be hidden but still usable by set_input_files.
             accept = (await control.get_attribute("accept") or "").lower()
             name = (await control.get_attribute("name") or "").lower()
             description = f"{accept} {name}"
-            if any(term in description for term in ("cv", "resume", "pdf", "doc")) or count == 1:
+            if any(term in description for term in ("cv", "resume", "pdf", "doc")) or len(file_inputs) == 1:
                 await control.set_input_files(str(cv_path.resolve()))
                 print(f"[FILLED] CV upload ({cv_path.name})")
                 return True
@@ -226,15 +224,17 @@ async def dismiss_popups(page: Page) -> int:
 
 
 async def application_form_visible(page: Page, timeout: int = 4000) -> bool:
-    try:
-        await page.locator(FORM_MARKER).first.wait_for(state="visible", timeout=timeout)
-        return True
-    except PlaywrightTimeoutError:
-        return False
-        
+    deadline = asyncio.get_running_loop().time() + timeout / 1000
+    while True:
+        for frame in page.frames:
+            if await frame.locator(FORM_MARKER).first.is_visible():
+                return True
+        if asyncio.get_running_loop().time() >= deadline:
+            return False
+        await page.wait_for_timeout(100)
 
 
-async def maybe_open_application_form(page: Page) -> Optional[Page]:
+async def maybe_open_application_form(page: Page) -> Page | None:
     """Returns the page containing a visible application form, or None if it couldn't be opened."""
     for attempt in range(1, 4):
         n = await dismiss_popups(page)
@@ -251,7 +251,6 @@ async def maybe_open_application_form(page: Page) -> Optional[Page]:
             return None
 
         pages_before = set(page.context.pages)
-        url_before = page.url
         print(f"[INFO] Opening the application form (attempt {attempt})...")
 
         try:
@@ -293,26 +292,31 @@ async def describe_form(page: Page) -> None:
     """Print a small inventory of visible form controls for debugging."""
     print("\n--- Visible form controls (for manual inspection) ---")
     try:
-        fields = page.locator("input:not([type='hidden']), textarea, select, [contenteditable='true']")
-        count = await fields.count()
         shown = 0
-        for i in range(min(count, 100)):
-            field = fields.nth(i)
-            try:
-                if not await field.is_visible():
+        for frame in page.frames:
+            fields = frame.locator(
+                "input:not([type='hidden']), textarea, select, [contenteditable='true']"
+            )
+            count = await fields.count()
+            for i in range(min(count, 100)):
+                field = fields.nth(i)
+                try:
+                    if not await field.is_visible():
+                        continue
+                    kind = await field.get_attribute("type") or await field.evaluate("(e) => e.tagName.toLowerCase()")
+                    attrs = []
+                    for attr in ("aria-label", "placeholder", "name", "id", "autocomplete", "accept"):
+                        val = await field.get_attribute(attr)
+                        if val:
+                            attrs.append(f"{attr}={val!r}")
+                    print(f"- {kind}: " + (", ".join(attrs) if attrs else "(no descriptive attributes)"))
+                    shown += 1
+                    if shown >= 40:
+                        break
+                except Exception:
                     continue
-                kind = await field.get_attribute("type") or await field.evaluate("(e) => e.tagName.toLowerCase()")
-                attrs = []
-                for attr in ("aria-label", "placeholder", "name", "id", "autocomplete", "accept"):
-                    val = await field.get_attribute(attr)
-                    if val:
-                        attrs.append(f"{attr}={val!r}")
-                print(f"- {kind}: " + (", ".join(attrs) if attrs else "(no descriptive attributes)"))
-                shown += 1
-                if shown >= 40:
-                    break
-            except Exception:
-                continue
+            if shown >= 40:
+                break
         if shown == 0:
             print("(No visible form controls detected on this page.)")
     except Exception as exc:
@@ -358,6 +362,13 @@ async def run(args: argparse.Namespace) -> None:
         filled: list[str] = []
         await safe_fill(page, "name", FIELD_PATTERNS["name"], args.name, filled)
         await safe_fill(page, "email", FIELD_PATTERNS["email"], args.email, filled)
+        await safe_fill(
+            page,
+            "phone",
+            FIELD_PATTERNS["phone"],
+            getattr(args, "phone", None),
+            filled,
+        )
         await safe_fill(page, "cover letter", FIELD_PATTERNS["cover_letter"], letter, filled)
         await upload_cv(page, cv_path)
         await describe_form(page)
@@ -385,7 +396,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--name", required=True, help="Your full name")
     parser.add_argument("--email", required=True, help="Your email address")
     parser.add_argument("--phone", default=None, help="Phone number (optional)")
-    parser.add_argument("--cv", default=None, help="Path to CV PDF/DOCX (optional)")
+    parser.add_argument(
+        "--cv",
+        default=str(default_cv_upload_path()),
+        help="Path to CV PDF/DOCX (default: configured candidate CV)",
+    )
     parser.add_argument("--cover-letter-file", default=None, help="Path to a plain-text cover letter")
     parser.add_argument("--open-apply", action="store_true",
                         help="Click a clearly labelled Apply link/button if found")

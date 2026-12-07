@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from job_agent.config import (
+    default_cv_upload_path,
     jobs_db_path,
     letters_dir,
     preferences_path,
@@ -219,7 +220,11 @@ def main():
     parser.add_argument("--db", default=str(jobs_db_path()), help="Path to SQLite database")
     parser.add_argument("--profile", default=str(profile_path()), help="Candidate profile JSON")
     parser.add_argument("--preferences", default=str(preferences_path()), help="Candidate preferences JSON")
-    parser.add_argument("--cv", default=str(profile_path().parent / "cv" / "candidate.pdf"), help="Path to candidate CV PDF/DOCX")
+    parser.add_argument(
+        "--cv",
+        default=str(default_cv_upload_path()),
+        help="Path to candidate CV PDF/DOCX",
+    )
     parser.add_argument("--email", default="", help="Candidate email for application forms")
     parser.add_argument("--name", default="", help="Candidate full name")
     parser.add_argument("--model", default="qwen2.5:7b", help="Ollama model name")

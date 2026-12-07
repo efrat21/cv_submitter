@@ -316,6 +316,7 @@ def setup_profile(
         destination = Path(profile_path()).parent / "cv" / f"candidate{source.suffix.lower()}"
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
+        config["cv_upload_path"] = str(destination.resolve())
 
     if profile_source is not None:
         import_candidate_profile(

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
-from job_agent import daily_routine
+from job_agent import daily_routine, review
 from job_agent.database import JobDatabase
-from job_agent.models import CandidateProfile
+from job_agent.models import CandidateProfile, Job
 
 
 def test_daily_routine_backfills_only_missing_recommended_letters(
@@ -178,3 +179,46 @@ def test_read_urls_merges_and_deduplicates_cli_file_and_config(
         ("https://dev.bg/company/jobs/python/", None),
         ("https://jobs.bg/job/senior-engineer", None),
     ]
+
+
+def test_review_falls_back_to_default_cv_when_job_cv_is_missing(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+) -> None:
+    default_cv = tmp_path / "candidate.pdf"
+    default_cv.write_bytes(b"%PDF-1.4")
+    missing_job_cv = tmp_path / "old-candidate.pdf"
+    job = Job(
+        url="https://jobs.example/jobs/101",
+        title="Engineer",
+        company="Example",
+        description="Build software",
+    )
+    db = JobDatabase(tmp_path / "jobs.db")
+    selected_cv_paths: list[str] = []
+
+    async def open_application(args) -> None:
+        selected_cv_paths.append(args.cv)
+
+    monkeypatch.setattr(review, "run_browser_application", open_application)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "q")
+    args = SimpleNamespace(
+        name="Candidate",
+        email="candidate@example.test",
+        cv=str(default_cv),
+    )
+
+    try:
+        asyncio.run(
+            review.review_applications(
+                [{"job": job, "letter": None, "cv": str(missing_job_cv)}],
+                args,
+                db,
+            )
+        )
+
+        assert selected_cv_paths == [str(default_cv.resolve())]
+        assert "Trying the default CV." in capsys.readouterr().out
+    finally:
+        db.close()

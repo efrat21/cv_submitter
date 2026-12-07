@@ -215,12 +215,14 @@ uv run python src/job_agent/main.py \
 | `--db` | `data/jobs.db`| SQLite database file path |
 | `--profile` | `data/candidate_profile.json` | Candidate profile JSON file |
 | `--preferences` | `data/candidate_preferences.json` | Candidate preferences JSON file |
-| `--cv` | `data/cv.pdf` | Path to PDF/DOCX CV for upload |
+| `--cv` | Configured CV path, otherwise `cv/candidate.pdf` in the runtime data directory | Path to PDF/DOCX CV for upload |
 | `--name` | `""` | Full name for application forms and letters |
 | `--email` | `""` | Email for application forms |
 | `--model` | `qwen2.5:7b` | Ollama model for Stage 2 decisions |
 | `--min-confidence`| `70` | Confidence cutoff (below this, guardrails force `SKIP`) |
 | `--headless` | `False` | Run scraper without visible browser |
+
+The configured upload path is stored as `cv_upload_path` in `config.json`. Passing `--cv` overrides it.
 
 #### Skipping Steps Example:
 ```bash

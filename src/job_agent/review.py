@@ -42,12 +42,23 @@ async def review_applications(items: List[Dict[str, Any]], args: argparse.Namesp
         print(f"\n--- Job {idx}/{len(items)}: {job.title} at {job.company} ---")
         print(f"    {job.url}")
 
-        # Per-job CV (chosen by the listing URL the job came from), else the --cv default.
-        cv_value = item.get("cv") or args.cv
+        # Prefer a valid per-job CV; old jobs may still reference a removed file.
+        cv_value = item.get("cv")
         cv_path = Path(cv_value).expanduser().resolve() if cv_value else None
+        if cv_path is not None and not cv_path.is_file():
+            print(
+                f"    [WARN] Per-job CV file not found: {cv_path}. "
+                "Trying the default CV."
+            )
+            cv_path = None
+        if cv_path is None:
+            default_cv = args.cv
+            cv_path = Path(default_cv).expanduser().resolve() if default_cv else None
         if cv_path is None or not cv_path.is_file():
-            print(f"    [ERROR] CV file not found: {cv_value!r} (looked at: {cv_path}). "
-                  "Skipping this job; it stays RECOMMENDED.")
+            print(
+                f"    [ERROR] CV file not found: {cv_value or args.cv!r} "
+                f"(looked at: {cv_path}). Skipping this job; it stays RECOMMENDED."
+            )
             continue
 
         letter_file = str(letter.resolve()) if letter and letter.exists() else None

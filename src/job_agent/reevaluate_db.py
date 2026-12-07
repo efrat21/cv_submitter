@@ -22,7 +22,13 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from job_agent.config import jobs_db_path, letters_dir as get_letters_dir, preferences_path, profile_path
+from job_agent.config import (
+    default_cv_upload_path,
+    jobs_db_path,
+    letters_dir as get_letters_dir,
+    preferences_path,
+    profile_path,
+)
 from job_agent.database import JobDatabase
 from job_agent.llm.cover_letter import CoverLetterAgent
 from job_agent.llm.decision_agent import DecisionAgent
@@ -58,7 +64,7 @@ def main() -> None:
     ap.add_argument("--db", default=str(jobs_db_path()))
     ap.add_argument("--profile", default=str(profile_path()))
     ap.add_argument("--preferences", default=str(preferences_path()))
-    ap.add_argument("--cv", default=str(profile_path().parent / "cv" / "candidate.pdf"))
+    ap.add_argument("--cv", default=str(default_cv_upload_path()))
     ap.add_argument("--name", default="")
     ap.add_argument("--email", default="")
     ap.add_argument("--model", default="qwen2.5:7b")

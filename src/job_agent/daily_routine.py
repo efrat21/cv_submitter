@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from job_agent.config import (
     daily_urls_path,
+    default_cv_upload_path,
     jobs_db_path,
     load_config,
     logs_dir,
@@ -305,7 +306,7 @@ def main() -> None:
     ap.add_argument("--db", default=str(jobs_db_path()))
     ap.add_argument("--profile", default=str(profile_path()))
     ap.add_argument("--preferences", default=str(preferences_path()))
-    ap.add_argument("--cv", default=str(profile_path().parent / "cv" / "candidate.pdf"))
+    ap.add_argument("--cv", default=str(default_cv_upload_path()))
     ap.add_argument("--name", default="")
     ap.add_argument("--email", default="")
     ap.add_argument("--model", default="qwen2.5:7b")
