@@ -1,7 +1,7 @@
 import sys
 import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.job_agent.devbg.scraper import fetch_jobs, Job
+from src.job_agent.devbg.scraper import fetch_jobs, parse_job, Job
 
 example_job = Job(
     url="https://devbg.com/jobs",

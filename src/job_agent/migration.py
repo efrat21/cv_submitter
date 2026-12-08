@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import gc
+import logging
+import os
 import shutil
 import sqlite3
+import tempfile
+import copy
 from pathlib import Path
-from typing import Iterable
 
 from job_agent.config import (
     atomic_write_json,
@@ -20,6 +23,8 @@ from job_agent.config import (
     profile_path,
 )
 
+log = logging.getLogger(__name__)
+
 
 def verify_database(path: str | Path) -> None:
     target = Path(path)
@@ -30,7 +35,20 @@ def verify_database(path: str | Path) -> None:
         result = connection.execute("PRAGMA integrity_check").fetchone()
         if not result or result[0] != "ok":
             raise sqlite3.DatabaseError("SQLite integrity check failed")
-        connection.execute("PRAGMA schema_version").fetchone()
+        version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if version > 1:
+            raise RuntimeError(
+                f"Database schema {version} is newer than supported schema 1"
+            )
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if "jobs" not in tables:
+            raise sqlite3.DatabaseError("SQLite database is missing the jobs table")
+        connection.execute("SELECT COUNT(*) FROM jobs").fetchone()
     finally:
         connection.close()
 
@@ -71,9 +89,8 @@ def migrate_existing_data(
     target = Path(target_root) if target_root is not None else config_path().parent
     target.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
-    failed: list[str] = []
-
-    legacy_files = {
+    staged_targets: dict[Path, Path] = {}
+    source_files = {
         "jobs.db": target / "jobs.db",
         "candidate_profile.json": target / "candidate_profile.json",
         "candidate_preferences.json": target / "candidate_preferences.json",
@@ -81,58 +98,126 @@ def migrate_existing_data(
         "gmail_token.json": target / "secrets" / "token_gmail.json",
         "calendar_token.json": target / "secrets" / "token_calendar.json",
     }
-    for source_name, destination in legacy_files.items():
-        source_path = source / "data" / source_name
-        if not source_path.is_file():
-            continue
-        try:
-            staged = staged_copy(source_path, destination)
-            if source_name == "jobs.db":
-                verify_database(staged)
-                backup = target / f"jobs.db.bak-{schema_version(staged)}"
-                shutil.copy2(source_path, backup)
-            if source_name in {"google_oauth_client.json", "gmail_token.json", "calendar_token.json"}:
-                try:
-                    staged.chmod(0o600)
-                except (AttributeError, OSError):
-                    pass
-            gc.collect()
-            staged.replace(destination)
-            copied.append(source_name)
-        except Exception as exc:
-            failed.append(f"{source_name}: {exc}")
 
-    urls = source / "data" / "daily_urls.txt"
-    if urls.is_file():
+    with tempfile.TemporaryDirectory(
+        prefix=".migration-", dir=target, ignore_cleanup_errors=True
+    ) as temp_name:
+        temp_root = Path(temp_name)
+        backup_targets: dict[Path, Path | None] = {}
+        published: list[Path] = []
         try:
-            lines = [
-                line.strip()
-                for line in urls.read_text(encoding="utf-8").splitlines()
-                if line.strip() and not line.startswith("#")
-            ]
-            if lines:
+            for source_name, destination in source_files.items():
+                source_path = source / "data" / source_name
+                if not source_path.is_file():
+                    continue
+                staged = temp_root / destination.relative_to(target)
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source_path, staged)
+                if source_name == "jobs.db":
+                    verify_database(staged)
+                    source_schema = schema_version(staged)
+                    shutil.copy2(
+                        source_path,
+                        temp_root / f"jobs.db.bak-{source_schema}",
+                    )
+                    verify_database(staged)
+                elif source_name in {
+                    "candidate_profile.json",
+                    "candidate_preferences.json",
+                    "google_oauth_client.json",
+                    "gmail_token.json",
+                    "calendar_token.json",
+                }:
+                    json.loads(staged.read_text(encoding="utf-8"))
+                if source_name in {
+                    "google_oauth_client.json",
+                    "gmail_token.json",
+                    "calendar_token.json",
+                }:
+                    try:
+                        staged.chmod(0o600)
+                    except (AttributeError, OSError):
+                        pass
+                staged_targets[destination] = staged
+                copied.append(source_name)
+
+            urls = source / "data" / "daily_urls.txt"
+            if urls.is_file():
                 config_file = target / "config.json"
                 if config_file.is_file():
                     config = json.loads(config_file.read_text(encoding="utf-8"))
+                    if not isinstance(config, dict):
+                        raise ValueError("Existing config.json must be an object")
+                    config_backup_data = copy.deepcopy(config)
                 else:
                     from job_agent.config import default_config
+
                     config = default_config()
-                existing = list(config.get("websites") or [])
-                imported: list[str] = []
-                for line in lines:
-                    url = line.split("|", 1)[0].strip()
+                    config_backup_data = copy.deepcopy(config)
+                existing = config.setdefault("websites", [])
+                if not isinstance(existing, list):
+                    raise ValueError("Existing config websites must be a list")
+                for line in urls.read_text(encoding="utf-8").splitlines():
+                    clean = line.strip()
+                    if not clean or clean.startswith("#"):
+                        continue
+                    url = clean.split("|", 1)[0].strip()
                     if url and url not in existing:
                         existing.append(url)
-                        imported.append(url)
-                config["websites"] = existing
-                if config_file.is_file():
-                    shutil.copy2(config_file, target / "config.json.bak")
-                atomic_write_json(config_file, config)
+                staged_config = temp_root / "config.json"
+                atomic_write_json(staged_config, config)
+                staged_targets[config_file] = staged_config
+                staged_config_backup = temp_root / "config.json.bak"
+                atomic_write_json(staged_config_backup, config_backup_data)
+                staged_targets[target / "config.json.bak"] = staged_config_backup
                 copied.append("daily_urls.txt")
-        except Exception as exc:
-            failed.append(f"daily_urls.txt: {exc}")
 
-    return {"copied": copied, "failed": failed}
+            db_backup = next(temp_root.glob("jobs.db.bak-*"), None)
+            if db_backup is not None:
+                staged_targets[target / db_backup.name] = db_backup
+            if (
+                (target / "config.json").is_file()
+                and target / "config.json" in staged_targets
+                and target / "config.json.bak" not in staged_targets
+            ):
+                config_backup = temp_root / "config.json.bak"
+                shutil.copy2(target / "config.json", config_backup)
+                staged_targets[target / "config.json.bak"] = config_backup
+
+            for destination, staged in staged_targets.items():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                existing_backup: Path | None = None
+                if destination.exists():
+                    existing_backup = temp_root / "active-backups" / destination.relative_to(target)
+                    existing_backup.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(destination, existing_backup)
+                backup_targets[destination] = existing_backup
+                gc.collect()
+                os.replace(staged, destination)
+                published.append(destination)
+        except Exception as exc:
+            rollback_errors: list[str] = []
+            for destination in reversed(published):
+                try:
+                    old = backup_targets[destination]
+                    if old is None:
+                        destination.unlink(missing_ok=True)
+                    else:
+                        shutil.copy2(old, destination)
+                except OSError as rollback_error:
+                    rollback_errors.append(
+                        f"could not restore {destination.name}: {rollback_error}"
+                    )
+            failures = [str(exc), *rollback_errors]
+            return {"copied": [], "failed": failures}
+
+    if copied:
+        log.info(
+            "Existing data migration completed: copied=%s db_schema=%s",
+            ",".join(copied),
+            schema_version(target / "jobs.db") if (target / "jobs.db").is_file() else "n/a",
+        )
+    return {"copied": copied, "failed": []}
 
 
 def migrate_data(*args, **kwargs):
@@ -145,5 +230,5 @@ def check_database_schema(path: str | Path, *, supported_schema: int = 1) -> Non
     if current > supported_schema:
         raise RuntimeError(
             f"Database schema {current} is newer than supported schema {supported_schema}. "
-            "Restore the newer executable or the pre-migration data backup."
+            "Restore the previous executable or the pre-migration data backup."
         )

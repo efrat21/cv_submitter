@@ -9,6 +9,8 @@ import sqlite3
 import subprocess
 import sys
 import zipfile
+import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Iterable
 
@@ -18,6 +20,8 @@ from job_agent.config import (
     load_config,
     logs_dir,
     oauth_client_path,
+    gmail_token_path,
+    calendar_token_path,
 )
 
 
@@ -81,6 +85,19 @@ def run_doctor() -> tuple[list[dict], int]:
         str(client),
     ))
 
+    gmail_authorized = gmail_token_path().is_file()
+    calendar_authorized = calendar_token_path().is_file()
+    checks.append(_check(
+        "Gmail authorization",
+        "OK" if gmail_authorized else "WARNING",
+        "authorized" if gmail_authorized else "not authorized",
+    ))
+    checks.append(_check(
+        "Calendar authorization",
+        "OK" if calendar_authorized else "WARNING",
+        "authorized" if calendar_authorized else "not authorized",
+    ))
+
     executable = shutil.which("chromium") or shutil.which("chrome")
     browser = executable or browsers_dir()
     installed = executable is not None or any(browsers_dir().rglob("chrome.exe"))
@@ -89,6 +106,29 @@ def run_doctor() -> tuple[list[dict], int]:
         "OK" if installed else "WARNING",
         str(browser),
     ))
+
+    try:
+        with urllib.request.urlopen(
+            "http://localhost:11434/api/tags", timeout=1
+        ) as response:
+            data = response.read()
+        ollama_status = "OK"
+        ollama_detail = "reachable"
+    except (urllib.error.URLError, TimeoutError, OSError):
+        ollama_status = "WARNING"
+        ollama_detail = "unreachable"
+    checks.append(_check("Ollama", ollama_status, ollama_detail))
+
+    try:
+        remote = load_config().get("remote", {})
+        remote_detail = (
+            f"chat={bool(remote.get('chat', False))}; "
+            f"evaluation={bool(remote.get('evaluation', False))}; "
+            f"cover_letter={bool(remote.get('cover_letter', False))}"
+        )
+    except Exception as exc:
+        remote_detail = redact_text(str(exc))
+    checks.append(_check("Remote processing opt-ins", "OK", remote_detail))
 
     has_failures = any(check["status"] == "FAIL" for check in checks)
     return checks, 1 if has_failures else 0

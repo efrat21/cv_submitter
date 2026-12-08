@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import urlparse, urlunparse
@@ -32,6 +34,48 @@ def _input(prompt: str, input_fn: InputFn | None = None) -> str:
 
 def _cancelled(value: str) -> bool:
     return value.strip().casefold() in {"cancel", "q", "quit", "ctrl+c"}
+
+
+def _atomic_copy(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(
+        prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
+    )
+    os.close(fd)
+    try:
+        shutil.copy2(source, temporary)
+        os.replace(temporary, destination)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _commit_profile_files(files: dict[Path, dict | None]) -> None:
+    backups: dict[Path, Path | None] = {}
+    with tempfile.TemporaryDirectory(prefix=".setup-") as directory:
+        backup_root = Path(directory)
+        try:
+            for path in files:
+                backup: Path | None = None
+                if path.is_file():
+                    backup = backup_root / str(len(backups))
+                    shutil.copy2(path, backup)
+                backups[path] = backup
+            for path, data in files.items():
+                if data is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_write_json(path, data)
+        except Exception:
+            for path, backup in reversed(list(backups.items())):
+                if backup is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _atomic_copy(backup, path)
+            raise
 
 
 def _configure_remote_cover_letters(
@@ -238,15 +282,23 @@ def setup_profile(
     cv_path: str | Path | None = None,
 ) -> dict:
     config = load_config()
-    name = _input("Name (required): ", input_fn).strip()
+    name = _input(
+        f"Name (current: {config.get('name') or 'not set'}; blank keeps current): ",
+        input_fn,
+    ).strip()
     if _cancelled(name):
         raise KeyboardInterrupt
+    name = name or str(config.get("name") or "").strip()
     if not name:
         raise ValueError("Name is required")
 
-    email = _input("Email (required): ", input_fn).strip()
+    email = _input(
+        f"Email (current: {config.get('email') or 'not set'}; blank keeps current): ",
+        input_fn,
+    ).strip()
     if _cancelled(email):
         raise KeyboardInterrupt
+    email = email or str(config.get("email") or "").strip()
     if not validate_email(email):
         raise ValueError("A valid email address is required")
 
@@ -259,7 +311,7 @@ def setup_profile(
     profile_source: str | Path | None = None
     if candidate_profile.is_file():
         profile_action = _input(
-            "Candidate profile exists: keep/import another/cancel [keep]: ",
+            "Candidate profile exists: keep/import another/remove/cancel [keep]: ",
             input_fn,
         ).strip().casefold()
         if _cancelled(profile_action):
@@ -271,29 +323,45 @@ def setup_profile(
             ).strip()
             if not profile_source:
                 raise KeyboardInterrupt
+        elif profile_action == "remove":
+            profile_source = ""
     else:
         profile_source = _input(
-            "Path to an existing candidate_profile.json (blank to continue without evaluation): ",
+            "Path to candidate_profile.json (or 'skip' to continue without evaluation): ",
             input_fn,
         ).strip()
         if _cancelled(profile_source):
             raise KeyboardInterrupt
-        if not profile_source:
+        if profile_source.casefold() in {"", "skip"}:
             profile_source = None
 
     existing_preferences_path = preferences_path()
+    external_preferences: Path | None = None
     if existing_preferences_path.is_file():
         existing = load_preferences()
     else:
         source = _input(
-            "Path to an existing candidate_preferences.json (blank to enter preferences): ",
+            "Path to candidate_preferences.json (blank to enter preferences): ",
             input_fn,
         ).strip()
         if _cancelled(source):
             raise KeyboardInterrupt
         if source:
-            import_candidate_preferences(source, existing_preferences_path)
-            existing = load_preferences()
+            external_preferences = Path(source).expanduser()
+            if not external_preferences.is_file():
+                raise FileNotFoundError(
+                    f"Candidate preferences not found: {external_preferences}"
+                )
+            raw_preferences = json.loads(
+                external_preferences.read_text(encoding="utf-8")
+            )
+            if not isinstance(raw_preferences, dict):
+                raise ValueError("Candidate preferences must contain a JSON object")
+            existing = CandidatePreferences.from_dict(raw_preferences)
+            if not existing.target_roles:
+                raise ValueError(
+                    "Candidate preferences must include at least one target role"
+                )
         else:
             existing = CandidatePreferences()
     action = "keep"
@@ -309,32 +377,83 @@ def setup_profile(
     if not preferences.target_roles:
         preferences = collect_preferences(preferences, input_fn=input_fn)
 
-    if cv_path is not None:
-        source = Path(cv_path).expanduser()
-        if not source.is_file():
-            raise FileNotFoundError(f"CV file not found: {source}")
-        destination = Path(profile_path()).parent / "cv" / f"candidate{source.suffix.lower()}"
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
-        config["cv_upload_path"] = str(destination.resolve())
+    selected_cv = cv_path
+    if selected_cv is None:
+        cv_answer = _input(
+            "Optional CV text file path (.txt; blank to skip): ", input_fn
+        ).strip()
+        if _cancelled(cv_answer):
+            raise KeyboardInterrupt
+        selected_cv = cv_answer or None
 
-    if profile_source is not None:
-        import_candidate_profile(
-            profile_source,
-            candidate_profile,
-            candidate_name=name,
-        )
+    cv_source: Path | None = None
+    cv_destination: Path | None = None
+    if selected_cv is not None:
+        cv_source = Path(selected_cv).expanduser()
+        if not cv_source.is_file():
+            raise FileNotFoundError(f"CV file not found: {cv_source}")
+        if cv_source.suffix.casefold() != ".txt":
+            raise ValueError("This release can import CV files only in .txt format")
+        cv_destination = Path(profile_path()).parent / "cv" / "candidate.txt"
+        config["cv_upload_path"] = str(cv_destination.resolve())
+
+    profile_data: dict | None = None
+    if profile_source:
+        source_path = Path(profile_source).expanduser()
+        if not source_path.is_file():
+            raise FileNotFoundError(f"Candidate profile not found: {source_path}")
+        profile_data = json.loads(source_path.read_text(encoding="utf-8"))
+        if not isinstance(profile_data, dict):
+            raise ValueError("Candidate profile must contain a JSON object")
+        profile = CandidateProfile.from_dict(profile_data)
+        if not (profile.skills or profile.experience or profile.summary):
+            raise ValueError(
+                "Candidate profile must include at least skills, experience, or a summary"
+            )
+        if not profile_data.get("name"):
+            profile_data["name"] = name
 
     config["name"] = name
     config["email"] = email
-    save_config(config)
-    save_preferences(preferences)
+    files = {
+        config_path(): config,
+        existing_preferences_path: preferences.to_dict(),
+    }
+    if profile_data is not None:
+        files[candidate_profile] = profile_data
+    if profile_source == "":
+        files[candidate_profile] = None
+    if external_preferences is not None:
+        files[existing_preferences_path] = preferences.to_dict()
+
+    if cv_source is not None and cv_destination is not None:
+        cv_destination.parent.mkdir(parents=True, exist_ok=True)
+        cv_backup: Path | None = None
+        if cv_destination.is_file():
+            cv_backup = cv_destination.with_name(cv_destination.name + ".setup-backup")
+            shutil.copy2(cv_destination, cv_backup)
+        try:
+            _atomic_copy(cv_source, cv_destination)
+            _commit_profile_files(files)
+        except Exception:
+            if cv_backup is None:
+                cv_destination.unlink(missing_ok=True)
+            else:
+                _atomic_copy(cv_backup, cv_destination)
+            raise
+        finally:
+            if cv_backup is not None:
+                cv_backup.unlink(missing_ok=True)
+    else:
+        _commit_profile_files(files)
     return {
         "name": name,
         "email": email,
         "remote_cover_letters": cover_letters_enabled,
         "candidate_profile": (
-            str(candidate_profile) if candidate_profile.is_file() else "unavailable"
+            str(candidate_profile)
+            if candidate_profile.is_file() and profile_source != ""
+            else "unavailable"
         ),
         "preferences": preferences.to_dict(),
     }
@@ -348,23 +467,54 @@ def setup_websites(
     config = load_config()
     configured = list(config.get("websites") or [])
     if urls is None:
-        raw = _input("Listing URL (blank to finish; remove URL/cancel to cancel): ", input_fn).strip()
-        if _cancelled(raw):
-            raise KeyboardInterrupt
-        if raw:
-            urls = [raw]
-        else:
-            urls = []
-
-    for url in urls:
-        if _cancelled(url):
-            raise KeyboardInterrupt
-        valid, error = validate_url(url)
-        if not valid:
-            raise ValueError(error)
-        normalized = normalize_url(url)
-        if normalized not in configured:
-            configured.append(normalized)
+        working = list(configured)
+        while True:
+            raw = _input(
+                "Websites: add/remove/list/done/cancel [done]: ", input_fn
+            ).strip()
+            if _cancelled(raw):
+                raise KeyboardInterrupt
+            action = raw.casefold() or "done"
+            if action == "done":
+                configured = working
+                break
+            if action == "list":
+                for item in working:
+                    print(item)
+                continue
+            if action == "add":
+                url = _input("HTTPS listing URL: ", input_fn).strip()
+                if _cancelled(url):
+                    raise KeyboardInterrupt
+                valid, error = validate_url(url)
+                if not valid:
+                    raise ValueError(error)
+                normalized = normalize_url(url)
+                if normalized not in working:
+                    working.append(normalized)
+                continue
+            if action == "remove":
+                url = _input("URL to remove: ", input_fn).strip()
+                if _cancelled(url):
+                    raise KeyboardInterrupt
+                normalized = normalize_url(url)
+                if normalized not in working:
+                    raise ValueError("That URL is not configured")
+                working.remove(normalized)
+                continue
+            raise ValueError("Choose add, remove, list, done, or cancel")
+    else:
+        updated = list(configured)
+        for url in urls:
+            if _cancelled(url):
+                raise KeyboardInterrupt
+            valid, error = validate_url(url)
+            if not valid:
+                raise ValueError(error)
+            normalized = normalize_url(url)
+            if normalized not in updated:
+                updated.append(normalized)
+        configured = updated
     config["websites"] = configured
     save_config(config)
     return configured
@@ -376,9 +526,29 @@ def setup_google(
     client_file: str | Path | None = None,
     *,
     input_fn: InputFn | None = None,
+    authorize_fn: Callable[[str], None] | None = None,
 ) -> dict:
+    if not gmail and not calendar:
+        raw_services = _input(
+            "Enable Gmail, Calendar, both, or neither? [neither]: ", input_fn
+        ).strip().casefold()
+        if _cancelled(raw_services):
+            raise KeyboardInterrupt
+        if raw_services in {"gmail", "calendar", "both"}:
+            gmail = raw_services in {"gmail", "both"}
+            calendar = raw_services in {"calendar", "both"}
+        elif raw_services not in {"", "neither", "none", "skip"}:
+            raise ValueError("Choose Gmail, Calendar, both, or neither")
+    if not gmail and not calendar:
+        return {"gmail": {"status": "skipped"}, "calendar": {"status": "skipped"}}
+
+    if input_fn is None:
+        print(
+            "Gmail access is read-only (gmail.readonly). Calendar access can "
+            "create events only after separate confirmation (calendar.events)."
+        )
     if client_file is None:
-        raw = _input("Google OAuth desktop client JSON path (blank to skip): ", input_fn).strip()
+        raw = _input("Google OAuth desktop client JSON path (blank to cancel): ", input_fn).strip()
         if _cancelled(raw):
             raise KeyboardInterrupt
         client_file = raw or None
@@ -393,17 +563,48 @@ def setup_google(
         raise ValueError("OAuth client file must be a desktop-type 'installed' client")
 
     destination = oauth_client_path()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, destination)
+    _atomic_copy(source, destination)
     try:
         destination.chmod(0o600)
     except (AttributeError, OSError):
         pass
 
     config = load_config()
-    config["google"] = {"gmail": gmail, "calendar": calendar}
+    outcomes: dict[str, dict[str, str]] = {}
+    selected = [service for service, enabled in (("gmail", gmail), ("calendar", calendar)) if enabled]
+    for service in selected:
+        try:
+            if authorize_fn is None:
+                if service == "gmail":
+                    from job_agent.tracking.gmail_client import GmailClient
+
+                    GmailClient()._build_service()
+                else:
+                    from job_agent.tracking.calendar_proposals import GoogleCalendarClient
+
+                    GoogleCalendarClient()._build_service()
+            else:
+                authorize_fn(service)
+        except (OSError, ValueError, RuntimeError) as exc:
+            outcomes[service] = {"status": "failed", "error": str(exc)}
+        else:
+            outcomes[service] = {"status": "authorized"}
+
+    previous_google = config.get("google", {})
+    config["google"] = {
+        "gmail": (
+            outcomes["gmail"]["status"] == "authorized"
+            if gmail
+            else bool(previous_google.get("gmail", False))
+        ),
+        "calendar": (
+            outcomes["calendar"]["status"] == "authorized"
+            if calendar
+            else bool(previous_google.get("calendar", False))
+        ),
+    }
     save_config(config)
-    return config["google"]
+    return outcomes
 
 
 def run_setup(

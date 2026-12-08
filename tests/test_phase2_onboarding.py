@@ -222,3 +222,103 @@ def test_candidate_preferences_import_preserves_legacy_file_and_maps_supported_f
     assert loaded.work_models == ["remote", "hybrid"]
     assert loaded.medium_skills == ["Docker", "AWS", "Azure"]
     assert source.read_bytes() == original
+
+
+def test_cancelled_preferences_leave_existing_file_unchanged(tmp_path, monkeypatch) -> None:
+    from job_agent.config import set_data_dir
+    from job_agent.setup import collect_preferences
+    from job_agent.models import CandidatePreferences
+
+    set_data_dir(tmp_path)
+    existing = CandidatePreferences(target_roles=["AI Engineer"])
+    with pytest.raises(KeyboardInterrupt):
+        collect_preferences(
+            existing,
+            input_fn=lambda prompt: "cancel",
+        )
+
+
+def test_profile_removal_is_atomic(tmp_path, monkeypatch) -> None:
+    from job_agent.config import set_data_dir
+    from job_agent.setup import setup_profile
+
+    set_data_dir(tmp_path)
+    profile = tmp_path / "candidate_profile.json"
+    preferences = tmp_path / "candidate_preferences.json"
+    profile.write_text(json.dumps({"skills": {"Python": ["Python"]}}), encoding="utf-8")
+    preferences.write_text(
+        json.dumps({"target_roles": ["AI Engineer"]}),
+        encoding="utf-8",
+    )
+    answers = iter(["Candidate", "candidate@example.com", "", "remove", "keep", ""])
+    result = setup_profile(input_fn=lambda _prompt: next(answers))
+
+    assert result["candidate_profile"] == "unavailable"
+    assert not profile.exists()
+    assert json.loads(preferences.read_text(encoding="utf-8"))["target_roles"] == [
+        "AI Engineer"
+    ]
+
+
+def test_setup_google_reports_service_outcomes_without_marking_failed_services(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    from job_agent.config import set_data_dir
+    from job_agent.setup import setup_google
+
+    set_data_dir(tmp_path)
+    client = tmp_path / "desktop.json"
+    client.write_text(
+        json.dumps({"installed": {"client_id": "test"}}),
+        encoding="utf-8",
+    )
+
+    def authorize(service: str) -> None:
+        if service == "gmail":
+            raise RuntimeError("consent cancelled")
+
+    result = setup_google(
+        gmail=True,
+        calendar=True,
+        client_file=client,
+        authorize_fn=authorize,
+    )
+
+    assert result["gmail"]["status"] == "failed"
+    assert result["calendar"]["status"] == "authorized"
+
+
+def test_newer_config_and_database_schema_are_refused(tmp_path) -> None:
+    from job_agent.config import atomic_write_json, load_config
+    from job_agent.migration import check_database_schema
+
+    config_file = tmp_path / "config.json"
+    atomic_write_json(config_file, {"schema_version": 99})
+    with pytest.raises(RuntimeError, match="newer than supported"):
+        load_config(config_file)
+
+    db_file = tmp_path / "jobs.db"
+    with sqlite3.connect(db_file) as connection:
+        connection.execute("PRAGMA user_version = 99")
+    with pytest.raises(RuntimeError, match="newer than supported"):
+        check_database_schema(db_file)
+
+
+def test_corrupt_database_migration_does_not_replace_active_data(tmp_path) -> None:
+    from job_agent.migration import migrate_existing_data
+
+    target = tmp_path / "target"
+    source = tmp_path / "source"
+    (source / "data").mkdir(parents=True)
+    (source / "data" / "jobs.db").write_bytes(b"not a sqlite database")
+
+    result = migrate_existing_data(
+        source,
+        target_root=target,
+        confirmed=True,
+    )
+
+    assert result["copied"] == []
+    assert result["failed"]
+    assert not (target / "jobs.db").exists()

@@ -202,6 +202,13 @@ class OpenAICompatibleProvider(ModelProvider):
             "JOB_AGENT_AGENT_BASE_URL", "https://api.openai.com/v1"
         )
         _require_remote_opt_in(self.base_url)
+        from job_agent.config import load_config
+
+        if not bool(load_config().get("remote", {}).get("chat", False)):
+            raise PermissionError(
+                "Remote chat is disabled in config.json. Enable its chat "
+                "capability opt-in before using a remote provider."
+            )
         api_key = os.environ.get("OPENAI_API_KEY") or "local-model"
         self.client = client or OpenAI(api_key=api_key, base_url=self.base_url)
         self.model = model or os.environ.get(

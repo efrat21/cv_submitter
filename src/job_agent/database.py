@@ -1,4 +1,5 @@
 import json
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -171,10 +172,29 @@ class JobDatabase:
     def __init__(self, path: Union[str, Path, None] = None):
         self.path = Path(path) if path is not None else jobs_db_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        existed = self.path.is_file() and self.path.stat().st_size > 0
+        if existed:
+            probe = sqlite3.connect(self.path)
+            try:
+                integrity = probe.execute("PRAGMA integrity_check").fetchone()
+                if not integrity or integrity[0] != "ok":
+                    raise sqlite3.DatabaseError("SQLite integrity check failed")
+                version = int(probe.execute("PRAGMA user_version").fetchone()[0])
+            finally:
+                probe.close()
+            if version > 1:
+                raise RuntimeError(
+                    f"Database schema {version} is newer than supported schema 1. "
+                    "Restore the previous executable or the pre-migration data backup."
+                )
+            backup = self.path.with_name(f"{self.path.name}.bak-{version}")
+            if version < 1 and not backup.exists():
+                shutil.copy2(self.path, backup)
         self.connection = sqlite3.connect(self.path, check_same_thread=False)
         self._migrate()
         self.connection.executescript(SCHEMA)
         self.connection.executescript(ADVANCED_SCHEMA)
+        self.connection.execute("PRAGMA user_version = 1")
         self.connection.commit()
         self._migrate_advanced_schema()
 

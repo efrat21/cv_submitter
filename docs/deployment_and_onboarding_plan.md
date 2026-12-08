@@ -272,6 +272,10 @@ Prove the riskiest assumptions first, on a clean Windows VM with a non-admin use
 
 ### Phase 2 – Data paths, wizard, diagnostics
 
+**Implementation status: Complete.** Data-root configuration, setup/profile/preferences,
+Google service outcomes, staged migration safeguards, diagnostics, and capability opt-ins
+are implemented and covered by focused Phase 2 tests.
+
 - Inventory every read/write path, environment variable, subprocess, and generated artifact; move all to the data root.
 - Implement the versioned config, atomic writes, migrations with backup, and the `daily_urls.txt` import.
 - Implement `setup` (with `profile`, `google`, `websites` sections), `doctor`, `export-logs`, `install-browser`, and `--data-dir`.

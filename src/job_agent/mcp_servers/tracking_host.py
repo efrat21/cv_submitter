@@ -23,6 +23,8 @@ from job_agent.mcp_servers.email_tracker import (
     sync_application_emails as run_email_sync,
 )
 
+DEFAULT_DB_PATH = jobs_db_path()
+
 mcp = MCPServer(
     "job-agent-tracking",
     instructions=(
@@ -62,7 +64,7 @@ class ConflictConfirmation(BaseModel):
 
 def _open_db() -> JobDatabase:
     path = os.environ.get("JOB_AGENT_DB_PATH")
-    return JobDatabase(Path(path) if path else jobs_db_path())
+    return JobDatabase(Path(path) if path else DEFAULT_DB_PATH)
 
 
 @mcp.tool()

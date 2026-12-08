@@ -23,6 +23,7 @@ from job_agent.mcp_servers.cover_letters import (
 from job_agent.mcp_servers.evaluator import evaluate_job_fit as run_evaluation
 
 log = logging.getLogger(__name__)
+DEFAULT_DB_PATH = jobs_db_path()
 mcp = MCPServer(
     "job-agent-workflow",
     instructions=(
@@ -50,7 +51,7 @@ class HumanReviewResponse(BaseModel):
 
 def _open_db() -> JobDatabase:
     path = os.environ.get("JOB_AGENT_DB_PATH")
-    return JobDatabase(Path(path) if path else jobs_db_path())
+    return JobDatabase(Path(path) if path else DEFAULT_DB_PATH)
 
 
 def _record_failure(

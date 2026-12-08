@@ -125,7 +125,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("config.json must contain a JSON object")
     version = data.get("schema_version", 1)
-    if not isinstance(version, int):
+    if isinstance(version, bool) or not isinstance(version, int):
         raise ValueError("config.json has invalid schema_version")
     if version > 1:
         raise RuntimeError(
@@ -133,25 +133,21 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Dict[str, Any]:
             "Restore the previous executable or config.json.bak."
         )
     if version < 1:
-        if target.is_file():
-            backup = target.with_name("config.json.bak")
-            if not backup.exists():
-                import shutil
-                shutil.copy2(target, backup)
+        backup = target.with_name("config.json.bak")
+        if not backup.exists():
+            import shutil
+
+            shutil.copy2(target, backup)
         data["schema_version"] = 1
         atomic_write_json(target, data)
     defaults = default_config()
     for key, value in defaults.items():
         data.setdefault(key, value.copy() if isinstance(value, dict) else value)
-    if isinstance(data.get("remote"), dict):
-        for key, value in defaults["remote"].items():
-            data["remote"].setdefault(key, value)
-    if isinstance(data.get("providers"), dict):
-        for key, value in defaults["providers"].items():
-            data["providers"].setdefault(key, value)
-    if isinstance(data.get("google"), dict):
-        for key, value in defaults["google"].items():
-            data["google"].setdefault(key, value)
+    for section in ("remote", "providers", "google"):
+        if not isinstance(data.get(section), dict):
+            raise ValueError(f"config.json field '{section}' must be an object")
+        for key, value in defaults[section].items():
+            data[section].setdefault(key, value)
     return data
 
 

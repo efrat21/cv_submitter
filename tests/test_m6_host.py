@@ -190,7 +190,11 @@ def test_chat_trace_keeps_content_out_of_local_run_log(
 
 def test_openai_compatible_remote_requires_explicit_data_opt_in(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
 ) -> None:
+    from job_agent.config import set_data_dir
+
+    set_data_dir(tmp_path)
     monkeypatch.delenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", raising=False)
     with pytest.raises(PermissionError, match="Remote model use is disabled"):
         OpenAICompatibleProvider(
@@ -198,6 +202,11 @@ def test_openai_compatible_remote_requires_explicit_data_opt_in(
         )
 
     monkeypatch.setenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", "true")
+    from job_agent import config
+
+    runtime_config = config.default_config()
+    runtime_config["remote"]["chat"] = True
+    config.save_config(runtime_config)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         provider = OpenAICompatibleProvider(
