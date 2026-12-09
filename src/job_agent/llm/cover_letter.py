@@ -256,6 +256,10 @@ class CoverLetterAgent:
                 "Remote cover-letter generation is disabled. "
                 "Enable the cover-letter opt-in in setup before transferring candidate/job data."
             )
+        if str(config.get("providers", {}).get("cover_letter", "gemini")).casefold() != "gemini":
+            raise PermissionError(
+                "The configured cover-letter provider is not Gemini."
+            )
 
         print(
             f"[TIMING] Cover letter started | model={self.model} "

@@ -12,7 +12,7 @@ from job_agent.agent_host import daily_mode, interactive_chat
 from job_agent.config import DEFAULT_DB_PATH, set_data_dir
 from job_agent.database import JobDatabase
 from job_agent.evaluation_harness import run_regression_evaluation
-from job_agent.llm.decision_agent import DecisionAgent
+from job_agent.llm.decision_agent import create_decision_agent
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -170,7 +170,7 @@ def main() -> None:
 
     db = JobDatabase(args.db)
     try:
-        agent = DecisionAgent(
+        agent = create_decision_agent(
             model=args.model or os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
         )
         report = run_regression_evaluation(

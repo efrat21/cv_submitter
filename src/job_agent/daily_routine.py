@@ -46,7 +46,7 @@ from job_agent.config import (
 from job_agent.database import JobDatabase
 from job_agent.devbg.scraper import DevBgScraper
 from job_agent.llm.cover_letter import CoverLetterAgent
-from job_agent.llm.decision_agent import DecisionAgent
+from job_agent.llm.decision_agent import create_decision_agent
 from job_agent.llm.evaluator import assess_job
 from job_agent.models import CandidatePreferences, CandidateProfile, Job
 from job_agent.review import letter_path_for, review_applications
@@ -369,7 +369,7 @@ def main() -> None:
                 prefs = CandidatePreferences.from_dict(load_json(args.preferences))
             except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
                 sys.exit(f"Candidate profile or preferences could not be loaded: {exc}")
-            agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence)
+            agent = create_decision_agent(model=args.model, min_confidence=args.min_confidence)
 
             if not args.skip_scrape:
                 scrape_all(args, db, targets)

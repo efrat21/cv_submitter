@@ -23,7 +23,7 @@ from job_agent.database import JobDatabase
 from job_agent.devbg.scraper import DevBgScraper
 from job_agent.devbg.application import run as run_browser_application
 from job_agent.llm.evaluator import assess_job
-from job_agent.llm.decision_agent import DecisionAgent
+from job_agent.llm.decision_agent import create_decision_agent
 from job_agent.llm.cover_letter import CoverLetterAgent, slugify
 from job_agent.models import CandidatePreferences, CandidateProfile, Job, LLMDecision
 from job_agent.dashboard import show_dashboard
@@ -244,7 +244,7 @@ def main():
     scraper = DevBgScraper(headless=args.headless, max_jobs=args.batch_size, max_pages=args.max_pages)
     profile = CandidateProfile.from_dict(load_json(args.profile))
     prefs = CandidatePreferences.from_dict(load_json(args.preferences))
-    decision_agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence)
+    decision_agent = create_decision_agent(model=args.model, min_confidence=args.min_confidence)
 
     try:
         while True:

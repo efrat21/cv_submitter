@@ -9,7 +9,7 @@ import json
 import logging
 from pathlib import Path
 
-from job_agent.llm.decision_agent import DecisionAgent
+from job_agent.llm.decision_agent import create_decision_agent
 from job_agent.models import CandidatePreferences, CandidateProfile, MatchResult
 from job_agent.config import jobs_db_path, preferences_path, profile_path
 
@@ -43,7 +43,7 @@ def main() -> None:
             if not m.job.description and m.job.url in url_to_desc:
                 m.job.description = url_to_desc[m.job.url] or ""
 
-    agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence)
+    agent = create_decision_agent(model=args.model, min_confidence=args.min_confidence)
 
     results = []
     for i, match in enumerate(matches, 1):

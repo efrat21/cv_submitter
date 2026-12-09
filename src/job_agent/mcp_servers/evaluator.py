@@ -7,7 +7,7 @@ import os
 from typing import Any
 
 from job_agent.database import JobDatabase
-from job_agent.llm.decision_agent import DecisionAgent
+from job_agent.llm.decision_agent import DecisionAgent, create_decision_agent
 from job_agent.llm.evaluator import assess_job
 from job_agent.models import CandidatePreferences, CandidateProfile
 from job_agent.mcp_servers._workflow_common import load_job, load_preferences, load_profile
@@ -69,8 +69,7 @@ def evaluate_job_fit(
     preferences = CandidatePreferences.from_dict(preferences_raw)
     match = assess_job(job, profile)
 
-    decision_agent = agent or DecisionAgent(
-        model=os.environ.get("OLLAMA_MODEL", "qwen2.5:7b"),
+    decision_agent = agent or create_decision_agent(
         min_confidence=int(os.environ.get("JOB_AGENT_MIN_CONFIDENCE", "70")),
     )
     decision = decision_agent.decide(

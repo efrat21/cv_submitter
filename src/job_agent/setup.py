@@ -105,6 +105,63 @@ def _configure_remote_cover_letters(
     return enabled
 
 
+def _configure_llm_capabilities(
+    config: dict,
+    *,
+    input_fn: InputFn | None = None,
+) -> dict[str, str | bool]:
+    remote = config.setdefault("remote", {})
+    providers = config.setdefault("providers", {})
+
+    chat_choice = _input(
+        "Remote chat provider: off, ollama, or openai-compatible "
+        f"[{providers.get('chat', 'ollama')}]: ",
+        input_fn,
+    ).strip().casefold()
+    if _cancelled(chat_choice):
+        raise KeyboardInterrupt
+    if chat_choice in {"", "keep"}:
+        chat_choice = str(providers.get("chat", "ollama")).casefold()
+    if chat_choice not in {"off", "ollama", "openai", "openai-compatible"}:
+        raise ValueError("Chat provider must be off, ollama, or openai-compatible")
+    chat_provider = (
+        "openai-compatible"
+        if chat_choice in {"openai", "openai-compatible"}
+        else chat_choice
+    )
+    remote["chat"] = chat_provider == "openai-compatible"
+    providers["chat"] = chat_provider
+
+    evaluation_choice = _input(
+        "Remote evaluation provider: off, ollama, or openai-compatible "
+        f"[{providers.get('evaluation', 'ollama')}]: ",
+        input_fn,
+    ).strip().casefold()
+    if _cancelled(evaluation_choice):
+        raise KeyboardInterrupt
+    if evaluation_choice in {"", "keep"}:
+        evaluation_choice = str(providers.get("evaluation", "ollama")).casefold()
+    if evaluation_choice not in {"off", "ollama", "openai", "openai-compatible"}:
+        raise ValueError("Evaluation provider must be off, ollama, or openai-compatible")
+    evaluation_provider = (
+        "openai-compatible"
+        if evaluation_choice in {"openai", "openai-compatible"}
+        else evaluation_choice
+    )
+    remote["evaluation"] = evaluation_provider == "openai-compatible"
+    providers["evaluation"] = evaluation_provider
+
+    providers["cover_letter"] = "gemini"
+    return {
+        "chat": remote["chat"],
+        "chat_provider": chat_provider,
+        "evaluation": remote["evaluation"],
+        "evaluation_provider": evaluation_provider,
+        "cover_letter": bool(remote.get("cover_letter", True)),
+        "cover_letter_provider": "gemini",
+    }
+
+
 def validate_email(value: str) -> bool:
     value = value.strip()
     return "@" in value and "." in value.rsplit("@", 1)[-1]
@@ -306,6 +363,7 @@ def setup_profile(
         config,
         input_fn=input_fn,
     )
+    llm_settings = _configure_llm_capabilities(config, input_fn=input_fn)
 
     candidate_profile = profile_path()
     profile_source: str | Path | None = None
@@ -380,7 +438,7 @@ def setup_profile(
     selected_cv = cv_path
     if selected_cv is None:
         cv_answer = _input(
-            "Optional CV text file path (.txt; blank to skip): ", input_fn
+            "Optional CV file path (.txt, .pdf, or .docx; blank to skip): ", input_fn
         ).strip()
         if _cancelled(cv_answer):
             raise KeyboardInterrupt
@@ -392,9 +450,11 @@ def setup_profile(
         cv_source = Path(selected_cv).expanduser()
         if not cv_source.is_file():
             raise FileNotFoundError(f"CV file not found: {cv_source}")
-        if cv_source.suffix.casefold() != ".txt":
-            raise ValueError("This release can import CV files only in .txt format")
-        cv_destination = Path(profile_path()).parent / "cv" / "candidate.txt"
+        if cv_source.suffix.casefold() not in {".txt", ".pdf", ".docx"}:
+            raise ValueError("CV files must use .txt, .pdf, or .docx format")
+        cv_destination = (
+            Path(profile_path()).parent / "cv" / f"candidate{cv_source.suffix.casefold()}"
+        )
         config["cv_upload_path"] = str(cv_destination.resolve())
 
     profile_data: dict | None = None
@@ -405,13 +465,44 @@ def setup_profile(
         profile_data = json.loads(source_path.read_text(encoding="utf-8"))
         if not isinstance(profile_data, dict):
             raise ValueError("Candidate profile must contain a JSON object")
+        if not profile_data.get("name"):
+            profile_data["name"] = name
+    elif cv_source is not None:
+        from job_agent.cv_parser import parse_cv
+
+        profile_data = parse_cv(cv_source)
+        profile_data["name"] = name
+        review = _input(
+            "CV profile generated: keep or replace with an existing profile? [keep]: ",
+            input_fn,
+        ).strip().casefold()
+        if _cancelled(review):
+            raise KeyboardInterrupt
+        if review in {"replace", "import"}:
+            replacement = _input(
+                "Path to candidate_profile.json (blank to cancel): ",
+                input_fn,
+            ).strip()
+            if _cancelled(replacement) or not replacement:
+                raise KeyboardInterrupt
+            replacement_path = Path(replacement).expanduser()
+            if not replacement_path.is_file():
+                raise FileNotFoundError(
+                    f"Candidate profile not found: {replacement_path}"
+                )
+            profile_data = json.loads(replacement_path.read_text(encoding="utf-8"))
+            if not isinstance(profile_data, dict):
+                raise ValueError("Candidate profile must contain a JSON object")
+            profile_data.setdefault("name", name)
+        elif review not in {"", "keep"}:
+            raise ValueError("Choose keep or replace")
+
+    if profile_data is not None:
         profile = CandidateProfile.from_dict(profile_data)
         if not (profile.skills or profile.experience or profile.summary):
             raise ValueError(
                 "Candidate profile must include at least skills, experience, or a summary"
             )
-        if not profile_data.get("name"):
-            profile_data["name"] = name
 
     config["name"] = name
     config["email"] = email
@@ -450,6 +541,8 @@ def setup_profile(
         "name": name,
         "email": email,
         "remote_cover_letters": cover_letters_enabled,
+        "llm": llm_settings,
+        "cv": str(cv_destination) if cv_destination is not None else "unavailable",
         "candidate_profile": (
             str(candidate_profile)
             if candidate_profile.is_file() and profile_source != ""
@@ -540,6 +633,11 @@ def setup_google(
         elif raw_services not in {"", "neither", "none", "skip"}:
             raise ValueError("Choose Gmail, Calendar, both, or neither")
     if not gmail and not calendar:
+        config = load_config()
+        google = config.setdefault("google", {})
+        google["gmail"] = False
+        google["calendar"] = False
+        save_config(config)
         return {"gmail": {"status": "skipped"}, "calendar": {"status": "skipped"}}
 
     if input_fn is None:

@@ -201,13 +201,11 @@ def test_job_parsing():
     job = parse_job(example_job_text)
     assert job is not None
     assert job.url == "https://devbg.com/jobs"
-    assert job.title == "Software Engineer"
-    assert job.company == "Google"
-    assert job.description == "Software Engineer at Google"
-    assert job.requirements == ["Software Engineer at Google"]
-    assert job.benefits == ["Software Engineer at Google"]
+    assert job.title == "AI & Tooling Engineer"
+    assert job.company == "Nortal"
+    assert "AI & Tooling Engineer" in job.description
     assert job.location == "Sofia"
-    assert job.employment_type == "Full-time"
+    assert job.work_model == "Hybrid"
 
 def test_fetch_jobs():
     jobs = fetch_jobs("https://dev.bg/company/jobs/ml-ai-data/?_seniority=intern%2Cjunior%2Cmid-level")

@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.fastmcp import Context, FastMCP
 from pydantic import BaseModel, Field
 
 from job_agent.config import jobs_db_path
@@ -25,7 +25,7 @@ from job_agent.mcp_servers.email_tracker import (
 
 DEFAULT_DB_PATH = jobs_db_path()
 
-mcp = MCPServer(
+mcp = FastMCP(
     "job-agent-tracking",
     instructions=(
         "Email sync is read-only. Interview proposals are not added to a calendar "

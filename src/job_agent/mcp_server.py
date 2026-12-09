@@ -5,12 +5,12 @@ import os
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.fastmcp import FastMCP
 
 from job_agent.config import jobs_db_path
 from job_agent.database import JobDatabase
 
-mcp = MCPServer("jobs-db")
+mcp = FastMCP("jobs-db")
 
 
 def _open_db() -> JobDatabase:

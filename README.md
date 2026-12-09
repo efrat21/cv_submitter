@@ -26,8 +26,8 @@ An autonomous, AI-assisted job discovery, fit evaluation, and application screen
 
 ## Quick Links
 
-- **[ONBOARDING.md](file:///d:/cv_submitter/ONBOARDING.md)** — Comprehensive architecture guide, database schema, multi-model AI setup, and bug fix history.
-- **[Project Structure](file:///d:/cv_submitter/project%20structure.md)** — Directory layout and component map.
+- **[ONBOARDING.md](ONBOARDING.md)** — Architecture, data model, and implementation details.
+- **[Project Structure](project%20structure.md)** — Directory layout and component map.
 - **[Chat Model Benchmark](docs/chat_model_benchmark.md)** — Local Ollama and Colibri chat-agent trial results.
 
 ---
@@ -55,20 +55,31 @@ uv sync
 uv run playwright install chromium
 ```
 
-### 3. Run the Unified Batch Orchestrator
+### 3. Configure your profile
+Run the setup wizard before starting the workflow:
+
+```bash
+uv run job-agent setup profile
+```
+
+The wizard collects your contact details and job preferences, and lets you
+import a `candidate_profile.json` or provide a CV (`.txt`, `.pdf`, or `.docx`)
+to create a profile. Evaluation requires a profile and preferences. The CV is
+copied into the application's data directory for browser upload. By default,
+that directory is `%LOCALAPPDATA%\JobAgent` on Windows and `~/.job-agent` on
+other platforms; override it with `--data-dir` or `JOB_AGENT_DATA_DIR`.
+
+### 4. Run the Unified Batch Orchestrator
 Launch the end-to-end interactive agent pipeline (Discovery -> Fit Assessment -> Cover Letters -> Browser Review -> Dashboard):
 
 ```bash
-uv run python src/job_agent/main.py \
-    --batch-size 5 \
-    --cv "data/cv.pdf" \
-    --name "Your Full Name" \
-    --email "your.email@example.com" \
-    --url "https://dev.bg/company/jobs/ml-ai-data/" \
-    --model qwen2.5:7b
+uv run python src/job_agent/main.py --batch-size 5 --name "Your Full Name" --email "your.email@example.com" --url "https://dev.bg/company/jobs/ml-ai-data/" --model qwen2.5:7b
 ```
 
-### 4. MCP Jobs DB Server (read-only foundation)
+The command uses the CV configured during setup. To use a different file for
+this run, add `--cv "path/to/your-cv.pdf"`.
+
+### 5. MCP Jobs DB Server (read-only foundation)
 The deterministic job store is now exposed as an MCP server for orchestration clients while keeping the legacy CLI flow intact.
 
 ```bash
@@ -83,7 +94,7 @@ waits quietly for an MCP client on stdin/stdout. To use the assistant, run
 automatically. Use `job-agent-mcp` directly only when configuring another MCP
 client to launch it.
 
-### 5. MCP Evaluation and Review Server
+### 6. MCP Evaluation and Review Server
 The workflow server provides evaluation, cover-letter drafts, review packets, and human-confirmed feedback. It is separate from the read-only jobs database server:
 
 ```bash
@@ -92,10 +103,28 @@ uv run job-agent-workflow-mcp
 
 It exposes `evaluate_job_fit`, `generate_cover_letter`, `get_application_review`, `review_application`, and `get_decision_feedback` over stdio. It uses the existing `data/jobs.db`; `JOB_AGENT_DB_PATH` can point both workflow and tracking servers at the same existing database. Evaluation saves an agent recommendation without changing the human `APPLIED`/`SKIPPED` action and skips jobs already evaluated or applied to. `review_application` asks for explicit human confirmation; this server never submits applications. Cover-letter generation sends the candidate profile and job details to the configured Gemini provider.
 
-The workflow expects `data/candidate_profile.json`, `data/candidate_preferences.json`, a local Ollama service, and `GEMINI_API_KEY` for cover letters. Set `JOB_AGENT_DB_PATH`, `JOB_AGENT_PROFILE_PATH`, `JOB_AGENT_PREFERENCES_PATH`, or `OLLAMA_MODEL` to override the corresponding defaults.
+The workflow uses `jobs.db`, `candidate_profile.json`, and
+`candidate_preferences.json` in the configured application data directory. Run
+`uv run job-agent setup profile` to create or import the candidate files. A
+local Ollama service is used by default for evaluation; `GEMINI_API_KEY` is
+required for remote cover-letter generation. Set `JOB_AGENT_DB_PATH`,
+`JOB_AGENT_PROFILE_PATH`, `JOB_AGENT_PREFERENCES_PATH`, or `OLLAMA_MODEL` to
+override the corresponding defaults.
 
-### 6. Email and Calendar Tracking
-Create a Google Cloud OAuth desktop client, enable the Gmail API and Google Calendar API, and save its client JSON as `data/google_oauth_client.json` (or set `JOB_AGENT_GOOGLE_OAUTH_CLIENT`). The first Gmail sync and Calendar access each open Google's consent flow and save separate local tokens under `data/`; grant only the requested scopes.
+### 7. Email and Calendar Tracking
+Create a Google Cloud OAuth desktop client and enable the Gmail API and/or
+Google Calendar API. Run `uv run job-agent setup google` and provide the path
+to the client JSON when prompted. Setup validates the desktop client, copies
+it to `secrets/client_secret.json` under the application data directory, and
+starts Google's consent flow for the services you select. Gmail requests
+read-only access; Calendar access can create events only after separate
+confirmation. The default token paths are
+`secrets/token_gmail.json` and `secrets/token_calendar.json` under that same
+data directory.
+
+Set `JOB_AGENT_GOOGLE_OAUTH_CLIENT`, `JOB_AGENT_GMAIL_TOKEN_PATH`, or
+`JOB_AGENT_CALENDAR_TOKEN_PATH` only if you need to override those runtime
+paths. Grant only the requested scopes.
 
 Start the tracking MCP server:
 
@@ -111,9 +140,7 @@ Print the daily digest locally:
 uv run job-agent-daily-digest
 ```
 
-Set `JOB_AGENT_GMAIL_TOKEN_PATH` and `JOB_AGENT_CALENDAR_TOKEN_PATH` to change the separate OAuth token locations.
-
-### 7. Agent Host and Scheduling
+### 8. Agent Host and Scheduling
 
 Start interactive natural-language control (local Ollama by default):
 
@@ -202,7 +229,7 @@ uv run python src/job_agent/main.py --skip_step 1 2
 
 | Task | Command | Description |
 | :--- | :--- | :--- |
-| **Parse CV** | `uv run python -m job_agent.cv_parser --cv data/cv.txt` | Extracts skills, sections, and evidence into `data/candidate_profile.json` |
+| **Parse CV** | `uv run python -m job_agent.cv_parser --cv "path/to/your-cv.pdf"` | Extracts skills, sections, and evidence from `.txt`, `.pdf`, or `.docx` files. Use `uv run job-agent setup profile` to save the profile and preferences in the application data directory. |
 | **Stage 1 Matcher** | `uv run python -m job_agent.llm.evaluator` | Heuristic rule-based matching against `jobs.db` |
 | **Stage 2 Decisions** | `uv run python -m job_agent.llm.run_decisions --model qwen2.5:7b` | Batch Ollama inference writing `decisions.json` and `decisions.csv` |
 | **Cover Letters** | `uv run python -m job_agent.llm.cover_letter --candidate-name "Name"` | Generates Markdown cover letters for all `APPLY` jobs |
@@ -217,7 +244,7 @@ uv run python src/job_agent/main.py --skip_step 1 2
 - **No CAPTCHA Bypass:** The agent does not bypass anti-bot, CAPTCHA, or Cloudflare challenges.
 - **Evidence-Only Experience:** Cover letters and evaluation rationales are strictly grounded in candidate facts from `candidate_profile.json`.
 
-For in-depth architectural details, refer to **[ONBOARDING.md](file:///d:/cv_submitter/ONBOARDING.md)**.
+For in-depth architectural details, refer to **[ONBOARDING.md](ONBOARDING.md)**.
 
 ## Board Adapter Layer
 

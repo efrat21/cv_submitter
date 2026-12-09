@@ -121,10 +121,14 @@ def run_doctor() -> tuple[list[dict], int]:
 
     try:
         remote = load_config().get("remote", {})
+        providers = load_config().get("providers", {})
         remote_detail = (
             f"chat={bool(remote.get('chat', False))}; "
             f"evaluation={bool(remote.get('evaluation', False))}; "
-            f"cover_letter={bool(remote.get('cover_letter', False))}"
+            f"cover_letter={bool(remote.get('cover_letter', False))}; "
+            f"chat_provider={providers.get('chat', 'ollama')}; "
+            f"evaluation_provider={providers.get('evaluation', 'ollama')}; "
+            f"cover_letter_provider={providers.get('cover_letter', 'gemini')}"
         )
     except Exception as exc:
         remote_detail = redact_text(str(exc))

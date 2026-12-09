@@ -24,7 +24,7 @@ from .config import jobs_db_path, letters_dir, preferences_path, profile_path
 from .database import JobDatabase
 from .devbg.scraper import DevBgScraper
 from .llm.cover_letter import CoverLetterAgent, slugify
-from .llm.decision_agent import DecisionAgent, select_examples
+from .llm.decision_agent import create_decision_agent, select_examples
 from .llm.evaluator import assess_job
 from .llm.prompts import format_history
 from .models import CandidatePreferences, CandidateProfile, Job
@@ -135,7 +135,7 @@ def main() -> None:
     print(format_history(examples) or "(none selected)")
 
     # ---------------------------------------------------------- 4-6. LLM + guardrails
-    agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence, num_ctx=args.num_ctx)
+    agent = create_decision_agent(model=args.model, min_confidence=args.min_confidence)
 
     # Record every LLM exchange without changing behaviour
     exchanges: List[tuple] = []

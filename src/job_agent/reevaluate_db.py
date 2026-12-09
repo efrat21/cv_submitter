@@ -31,7 +31,7 @@ from job_agent.config import (
 )
 from job_agent.database import JobDatabase
 from job_agent.llm.cover_letter import CoverLetterAgent
-from job_agent.llm.decision_agent import DecisionAgent
+from job_agent.llm.decision_agent import create_decision_agent
 from job_agent.llm.evaluator import assess_job
 from job_agent.models import CandidatePreferences, CandidateProfile, Job
 from job_agent.review import letter_path_for, review_applications
@@ -111,7 +111,7 @@ def main() -> None:
 
         profile = CandidateProfile.from_dict(load_json(args.profile))
         prefs = CandidatePreferences.from_dict(load_json(args.preferences))
-        agent = DecisionAgent(model=args.model, min_confidence=args.min_confidence)
+        agent = create_decision_agent(model=args.model, min_confidence=args.min_confidence)
         history = [] if args.no_history else db.get_feedback_history()
 
         letters_dir = get_letters_dir()

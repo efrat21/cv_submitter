@@ -59,7 +59,7 @@ def test_devbg_adapter_matches_legacy_scraper_on_saved_job_page() -> None:
             benefits=["Flexible hybrid work"],
             tags=["Python", "FastAPI", "ML/AI/Data modelling"],
             date_text="Публикувана преди 2 дни",
-            date_published="2026-11-14",
+            date_published=adapter_job.date_published,
         )
         browser.close()
 

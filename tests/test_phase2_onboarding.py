@@ -24,6 +24,7 @@ def test_config_save_is_atomic_with_capability_specific_remote_defaults(
     config.save_config(loaded)
     assert json.loads(config.config_path().read_text(encoding="utf-8"))["name"] == "Candidate"
     assert not list(tmp_path.glob("*.tmp"))
+    assert loaded["providers"]["cover_letter"] == "gemini"
 
 
 def test_setup_cover_letter_setting_defaults_on_but_can_be_disabled() -> None:
@@ -40,6 +41,54 @@ def test_setup_cover_letter_setting_defaults_on_but_can_be_disabled() -> None:
     )
     assert config["remote"]["cover_letter"] is False
     assert _configure_remote_cover_letters(config, input_fn=lambda _prompt: "") is False
+
+
+def test_llm_capability_choices_are_independent() -> None:
+    from job_agent.config import default_config
+    from job_agent.setup import _configure_llm_capabilities
+
+    config = default_config()
+    answers = iter(["openai-compatible", "ollama"])
+    result = _configure_llm_capabilities(
+        config,
+        input_fn=lambda _prompt: next(answers),
+    )
+
+    assert result["chat"] is True
+    assert config["providers"]["chat"] == "openai-compatible"
+    assert config["remote"]["chat"] is True
+    assert result["evaluation"] is False
+    assert config["providers"]["evaluation"] == "ollama"
+    assert config["providers"]["cover_letter"] == "gemini"
+
+
+def test_off_llm_choices_remain_disabled_in_setup_and_factories(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    from job_agent import config as runtime_config
+    from job_agent.agent_host import create_model_provider
+    from job_agent.llm.decision_agent import create_decision_agent
+    from job_agent.setup import _configure_llm_capabilities
+
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JOB_AGENT_AGENT_PROVIDER", raising=False)
+    config = runtime_config.default_config()
+    answers = iter(["off", "off"])
+    result = _configure_llm_capabilities(
+        config,
+        input_fn=lambda _prompt: next(answers),
+    )
+    runtime_config.save_config(config)
+
+    assert result["chat_provider"] == "off"
+    assert result["evaluation_provider"] == "off"
+    assert config["providers"]["chat"] == "off"
+    assert config["providers"]["evaluation"] == "off"
+    with pytest.raises(RuntimeError, match="Chat is disabled"):
+        create_model_provider()
+    with pytest.raises(RuntimeError, match="Job evaluation is disabled"):
+        create_decision_agent()
 
 
 def test_preferences_replace_is_atomic_and_validates_required_role(tmp_path, monkeypatch) -> None:
@@ -250,7 +299,16 @@ def test_profile_removal_is_atomic(tmp_path, monkeypatch) -> None:
         json.dumps({"target_roles": ["AI Engineer"]}),
         encoding="utf-8",
     )
-    answers = iter(["Candidate", "candidate@example.com", "", "remove", "keep", ""])
+    answers = iter([
+        "Candidate",
+        "candidate@example.com",
+        "",
+        "",
+        "",
+        "remove",
+        "keep",
+        "",
+    ])
     result = setup_profile(input_fn=lambda _prompt: next(answers))
 
     assert result["candidate_profile"] == "unavailable"
@@ -287,6 +345,24 @@ def test_setup_google_reports_service_outcomes_without_marking_failed_services(
 
     assert result["gmail"]["status"] == "failed"
     assert result["calendar"]["status"] == "authorized"
+
+
+def test_setup_google_neither_disables_existing_google_flags(tmp_path, monkeypatch) -> None:
+    from job_agent.config import load_config, save_config, set_data_dir
+    from job_agent.setup import setup_google
+
+    set_data_dir(tmp_path)
+    config = load_config()
+    config["google"] = {"gmail": True, "calendar": True}
+    save_config(config)
+
+    result = setup_google(input_fn=lambda _prompt: "neither")
+
+    assert result == {
+        "gmail": {"status": "skipped"},
+        "calendar": {"status": "skipped"},
+    }
+    assert load_config()["google"] == {"gmail": False, "calendar": False}
 
 
 def test_newer_config_and_database_schema_are_refused(tmp_path) -> None:

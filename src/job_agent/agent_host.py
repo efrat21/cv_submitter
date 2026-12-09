@@ -251,13 +251,23 @@ class OpenAICompatibleProvider(ModelProvider):
 
 
 def create_model_provider() -> ModelProvider:
-    provider = os.environ.get("JOB_AGENT_AGENT_PROVIDER", "ollama").casefold()
+    from job_agent.config import load_config
+
+    config = load_config()
+    provider = os.environ.get(
+        "JOB_AGENT_AGENT_PROVIDER",
+        str(config.get("providers", {}).get("chat", "ollama")),
+    ).casefold()
+    if provider == "off":
+        raise RuntimeError(
+            "Chat is disabled in setup. Run `job-agent setup profile` to enable a provider."
+        )
     if provider == "ollama":
         return OllamaProvider()
     if provider in {"openai", "openai-compatible"}:
         return OpenAICompatibleProvider()
     raise ValueError(
-        "JOB_AGENT_AGENT_PROVIDER must be 'ollama' or 'openai-compatible'"
+        "JOB_AGENT_AGENT_PROVIDER must be 'off', 'ollama', or 'openai-compatible'"
     )
 
 
@@ -357,7 +367,9 @@ class MCPToolBridge:
                     if tool.name not in ALLOWED_TOOLS[server_name]:
                         continue
                     qualified_name = f"{server_name}__{tool.name}"
-                    schema = tool.input_schema
+                    schema = getattr(tool, "inputSchema", None)
+                    if schema is None:
+                        schema = getattr(tool, "input_schema", {})
                     self.bindings[qualified_name] = (
                         server_name,
                         tool.name,

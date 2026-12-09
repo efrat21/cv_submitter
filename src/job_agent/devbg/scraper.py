@@ -291,10 +291,26 @@ class DevBgScraper:
 
         target = meta_text if meta_text.strip() else fallback_body
         found = []
+        canonical_locations = {
+            "София": "Sofia",
+            "Sofia": "Sofia",
+            "Варна": "Varna",
+            "Varna": "Varna",
+            "Пловдив": "Plovdiv",
+            "Plovdiv": "Plovdiv",
+            "Бургас": "Burgas",
+            "Burgas": "Burgas",
+            "Русе": "Ruse",
+            "Ruse": "Ruse",
+            "Велико Търново": "Veliko Tarnovo",
+            "Veliko Tarnovo": "Veliko Tarnovo",
+        }
 
         for location in locations:
             if location in target:
-                found.append(location)
+                canonical = canonical_locations.get(location, location)
+                if canonical not in found:
+                    found.append(canonical)
 
         return ", ".join(found)
 
@@ -691,6 +707,7 @@ class DevBgScraper:
                             except TypeError:
                                 database.save_job(job.to_dict())
 
+                        scraped_jobs.append(job)
                         print(
                             f"[SAVED {number}/{len(job_urls)}] {job.title}"
                         )

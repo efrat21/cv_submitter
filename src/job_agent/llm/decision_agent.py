@@ -264,3 +264,92 @@ class DecisionAgent:
             overrides=overrides,
             llm=llm,
         )
+
+
+class OpenAICompatibleDecisionAgent(DecisionAgent):
+    """Remote OpenAI-compatible implementation for job-fit evaluation."""
+
+    def __init__(
+        self,
+        model: str = "gpt-4o-mini",
+        base_url: str | None = None,
+        min_confidence: int = 70,
+        max_retries: int = 2,
+        temperature: float = 0.0,
+    ) -> None:
+        import os
+
+        from openai import OpenAI
+
+        config = os.environ.get(
+            "JOB_AGENT_EVALUATION_BASE_URL",
+            "https://api.openai.com/v1",
+        )
+        self.base_url = base_url or config
+        self.model = model
+        self.min_confidence = min_confidence
+        self.max_retries = max_retries
+        self.temperature = temperature
+        api_key = os.environ.get("OPENAI_API_KEY") or "local-model"
+        self.client = OpenAI(api_key=api_key, base_url=self.base_url)
+
+    def _chat(self, messages: List[dict]) -> str:
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            response_format={"type": "json_object"},
+            temperature=self.temperature,
+        )
+        content = response.choices[0].message.content or ""
+        print(
+            f"[TIMING] LLM call | provider=OpenAI-compatible "
+            f"| model={self.model} | response_chars={len(content)}",
+            flush=True,
+        )
+        return content
+
+
+def create_decision_agent(
+    *,
+    model: str | None = None,
+    min_confidence: int = 70,
+) -> DecisionAgent:
+    """Create the configured provider and enforce the evaluation opt-in."""
+    import os
+
+    from ..config import load_config
+
+    config = load_config()
+    remote = config.get("remote", {})
+    providers = config.get("providers", {})
+    provider = str(providers.get("evaluation", "ollama")).casefold()
+
+    if provider == "off":
+        raise RuntimeError(
+            "Job evaluation is disabled in setup. Run `job-agent setup profile` to enable a provider."
+        )
+
+    if provider in {"openai", "openai-compatible"}:
+        if not bool(remote.get("evaluation", False)):
+            raise PermissionError(
+                "Remote evaluation is disabled. Enable the evaluation "
+                "opt-in in setup before sending job and candidate data."
+            )
+        return OpenAICompatibleDecisionAgent(
+            model=(
+                model
+                if model and model != "qwen2.5:7b"
+                else os.environ.get("JOB_AGENT_EVALUATION_MODEL", "gpt-4o-mini")
+            ),
+            base_url=os.environ.get("JOB_AGENT_EVALUATION_BASE_URL"),
+            min_confidence=min_confidence,
+        )
+
+    if provider not in {"", "ollama"}:
+        raise ValueError(
+            "providers.evaluation must be off, ollama, or openai-compatible"
+        )
+    return DecisionAgent(
+        model=model or os.environ.get("OLLAMA_MODEL", "qwen2.5:7b"),
+        min_confidence=min_confidence,
+    )

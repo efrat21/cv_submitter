@@ -148,7 +148,29 @@ def parse_cv(cv_path):
     if not path.exists():
         raise FileNotFoundError(f"CV file not found: {path}")
 
-    text = path.read_text(encoding="utf-8-sig")
+    suffix = path.suffix.casefold()
+    if suffix == ".txt":
+        text = path.read_text(encoding="utf-8-sig")
+    elif suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise RuntimeError("PDF CV support requires the 'pypdf' package") from exc
+        text = "\n".join(
+            page.extract_text() or ""
+            for page in PdfReader(str(path)).pages
+        )
+    elif suffix == ".docx":
+        try:
+            from docx import Document
+        except ImportError as exc:
+            raise RuntimeError("DOCX CV support requires the 'python-docx' package") from exc
+        text = "\n".join(
+            paragraph.text
+            for paragraph in Document(str(path)).paragraphs
+        )
+    else:
+        raise ValueError("CV files must use .txt, .pdf, or .docx format")
 
     lines = [
         line.strip()

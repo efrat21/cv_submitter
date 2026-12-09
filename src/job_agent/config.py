@@ -108,7 +108,7 @@ def default_config() -> Dict[str, Any]:
         "providers": {
             "chat": "ollama",
             "evaluation": "ollama",
-            "cover_letter": "off",
+            "cover_letter": "gemini",
         },
         "google": {
             "gmail": False,

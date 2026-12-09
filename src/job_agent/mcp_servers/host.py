@@ -8,7 +8,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Literal
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.fastmcp import Context, FastMCP
 from pydantic import BaseModel, Field
 
 from job_agent.config import jobs_db_path
@@ -24,7 +24,7 @@ from job_agent.mcp_servers.evaluator import evaluate_job_fit as run_evaluation
 
 log = logging.getLogger(__name__)
 DEFAULT_DB_PATH = jobs_db_path()
-mcp = MCPServer(
+mcp = FastMCP(
     "job-agent-workflow",
     instructions=(
         "Evaluation results are recommendations, not application decisions. "
