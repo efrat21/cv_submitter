@@ -48,18 +48,90 @@ def test_llm_capability_choices_are_independent() -> None:
     from job_agent.setup import _configure_llm_capabilities
 
     config = default_config()
-    answers = iter(["openai-compatible", "ollama"])
+    answers = iter(["gemini", "ollama"])
     result = _configure_llm_capabilities(
         config,
         input_fn=lambda _prompt: next(answers),
     )
 
     assert result["chat"] is True
-    assert config["providers"]["chat"] == "openai-compatible"
+    assert config["providers"]["chat"] == "gemini"
     assert config["remote"]["chat"] is True
     assert result["evaluation"] is False
     assert config["providers"]["evaluation"] == "ollama"
     assert config["providers"]["cover_letter"] == "gemini"
+
+
+def test_setup_downgrades_unsupported_saved_providers_to_off() -> None:
+    from job_agent.setup import _configure_llm_capabilities
+
+    config = {
+        "remote": {"chat": True, "evaluation": True},
+        "providers": {
+            "chat": "openai-compatible",
+            "evaluation": "openai-compatible",
+        },
+    }
+    answers = iter(["", ""])
+
+    result = _configure_llm_capabilities(
+        config,
+        input_fn=lambda _prompt: next(answers),
+    )
+
+    assert result["chat_provider"] == "off"
+    assert config["providers"]["chat"] == "off"
+    assert config["remote"]["chat"] is False
+    assert result["evaluation_provider"] == "off"
+    assert config["providers"]["evaluation"] == "off"
+    assert config["remote"]["evaluation"] is False
+
+
+def test_gemini_evaluation_uses_shared_remote_model_and_opt_in(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    import warnings
+    from types import SimpleNamespace
+
+    from job_agent import config
+    from job_agent.llm.decision_agent import GeminiDecisionAgent
+
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
+    runtime_config = config.default_config()
+    runtime_config["remote"]["evaluation"] = True
+    config.save_config(runtime_config)
+    monkeypatch.delenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", raising=False)
+
+    class Models:
+        def __init__(self):
+            self.request = None
+
+        def generate_content(self, **kwargs):
+            self.request = kwargs
+            return SimpleNamespace(text='{"decision":"SKIP"}')
+
+    models = Models()
+    client = SimpleNamespace(models=models)
+    with pytest.raises(PermissionError, match="Remote Gemini use is disabled"):
+        GeminiDecisionAgent(client=client)
+
+    monkeypatch.setenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", "true")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-shared")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        agent = GeminiDecisionAgent(client=client)
+        result = agent._chat(
+            [
+                {"role": "system", "content": "Return JSON."},
+                {"role": "user", "content": "Evaluate the job."},
+            ]
+        )
+
+    assert result == '{"decision":"SKIP"}'
+    assert models.request["model"] == "gemini-shared"
+    assert models.request["config"].response_mime_type == "application/json"
+    assert models.request["config"].response_schema
 
 
 def test_off_llm_choices_remain_disabled_in_setup_and_factories(

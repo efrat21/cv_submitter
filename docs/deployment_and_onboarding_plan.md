@@ -115,11 +115,11 @@ The wizard is deterministic application code, not something the language model h
 
 The profile section presents a separate choice for each LLM capability:
 
-- Remote chat provider: off, Ollama, or an OpenAI-compatible endpoint.
-- Remote job-evaluation provider: off or an OpenAI-compatible endpoint.
+- Chat provider: off, local Ollama, or Gemini.
+- Job-evaluation provider: off, local Ollama, or Gemini.
 - Remote cover-letter provider: Gemini by default, or off.
 
-The wizard explains the exact profile and job text sent to Gemini and where processing occurs. Remote chat and evaluation providers stay disabled until their separate opt-ins are confirmed. Local Ollama remains opt-in-free because it processes data locally, but setup and doctor report it if it is unavailable.
+Gemini is the only supported remote LLM across chat, evaluation, and cover-letter generation. The wizard explains what data is sent to Google and where processing occurs. Remote chat and evaluation stay disabled until their separate opt-ins are confirmed. Local Ollama remains opt-in-free because it processes data locally, but setup and doctor report it if it is unavailable.
 
 CV handling:
 
@@ -192,13 +192,13 @@ Remote processing is capability-specific and applies to every LLM entry point, i
 
 | Usage | Default | Local option | Remote option |
 | --- | --- | --- | --- |
-| Interactive chat | Off for remote providers | Ollama | OpenAI-compatible endpoint |
-| Job fit evaluation | Off for remote providers | Ollama | OpenAI-compatible endpoint |
-| Regression evaluation | Off for remote providers | Ollama | OpenAI-compatible endpoint |
+| Interactive chat | Off for remote providers | Ollama | Gemini |
+| Job fit evaluation | Off for remote providers | Ollama | Gemini |
+| Regression evaluation | Off for remote providers | Ollama | Gemini |
 | Cover-letter generation | On by default; can be disabled | No remote call; local provider support may be added only in a later release | Gemini |
-| MCP text-generation tools | The matching capability's setting | Ollama when the tool supports it | The matching remote provider |
+| MCP text-generation tools | The matching capability's setting | Ollama when the tool supports it | Gemini |
 
-Each remote call must verify the matching capability setting immediately before processing. The user-facing output must name the provider and say whether a profile, CV, job description, email text, or chat history was sent. Provider credentials are read from environment variables or the protected secrets location and are never stored in `config.json` or printed.
+Each remote call must verify the matching capability setting immediately before processing. The user-facing output must name Gemini and say whether a profile, CV, job description, email text, or chat history was sent. `GEMINI_API_KEY` is read from the environment or `.env` and is never stored in `config.json` or printed.
 
 An expired or missing remote credential produces a skip or explicit failure for that usage; it must not fall back to an unsuspected local or remote provider. A missing local Ollama service likewise produces a clear failure or skip, never a silent success.
 

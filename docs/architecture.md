@@ -8,10 +8,12 @@ The host exposes a fixed tool allowlist and provides no shell or arbitrary-file
 access. Job descriptions and email contents returned from tools are untrusted
 data; the model prompt and the tool allowlist constrain their influence.
 
-The default chat provider is local Ollama. An OpenAI-compatible provider is
-optional and requires `JOB_AGENT_ALLOW_REMOTE_AGENT_DATA=true` for a remote
-endpoint. In that case, conversation and tool-result content can leave the
-machine. The daily task does not use this chat provider.
+Local Ollama is the default for chat and job evaluation. Gemini is the only
+supported remote LLM for those capabilities and cover-letter generation.
+Remote chat and evaluation require their setup opt-in plus
+`JOB_AGENT_ALLOW_REMOTE_AGENT_DATA=true`; conversation and tool-result content
+can leave the machine. The daily task does not use the interactive chat
+provider.
 
 Daily mode runs the existing discovery/evaluation routine without review and
 generates cover letters with Gemini by default. Candidate profile and job

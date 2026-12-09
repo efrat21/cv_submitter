@@ -40,6 +40,21 @@ def db_stats() -> dict[str, Any]:
 
 
 @mcp.tool()
+def get_application_timing_stats() -> dict[str, Any]:
+    """Summarize age at application for all jobs marked APPLIED with usable dates.
+
+    Age is measured in calendar days from the stored publication date to the
+    time the human recorded APPLIED. Missing, invalid, and future publication
+    dates are excluded and reported in the counts.
+    """
+    db = _open_db()
+    try:
+        return db.get_application_timing_stats()
+    finally:
+        db.close()
+
+
+@mcp.tool()
 def list_jobs(limit: int = 25, action: str | None = None) -> list[dict[str, Any]]:
     """List jobs, optionally filtered by an existing action state."""
     if limit < 1:

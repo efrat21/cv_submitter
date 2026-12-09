@@ -28,7 +28,7 @@ An autonomous, AI-assisted job discovery, fit evaluation, and application screen
 
 - **[ONBOARDING.md](ONBOARDING.md)** — Architecture, data model, and implementation details.
 - **[Project Structure](project%20structure.md)** — Directory layout and component map.
-- **[Chat Model Benchmark](docs/chat_model_benchmark.md)** — Local Ollama and Colibri chat-agent trial results.
+- **[Chat Model Benchmark](docs/chat_model_benchmark.md)** — Historical local Ollama and Colibri chat-agent trial results.
 
 ---
 
@@ -86,7 +86,9 @@ The deterministic job store is now exposed as an MCP server for orchestration cl
 uv run job-agent-mcp
 ```
 
-The server exposes read-only tools such as `db_stats`, `list_jobs`, `get_job`, `get_feedback_history`, and `get_recent_audit` over stdio transport.
+The server exposes read-only tools such as `db_stats`,
+`get_application_timing_stats`, `list_jobs`, `get_job`,
+`get_feedback_history`, and `get_recent_audit` over stdio transport.
 
 This is an MCP backend, not an interactive command: when run by itself, it
 waits quietly for an MCP client on stdin/stdout. To use the assistant, run
@@ -112,13 +114,34 @@ required for remote cover-letter generation. Set `JOB_AGENT_DB_PATH`,
 override the corresponding defaults.
 
 ### 7. Email and Calendar Tracking
-Create a Google Cloud OAuth desktop client and enable the Gmail API and/or
-Google Calendar API. Run `uv run job-agent setup google` and provide the path
-to the client JSON when prompted. Setup validates the desktop client, copies
-it to `secrets/client_secret.json` under the application data directory, and
-starts Google's consent flow for the services you select. Gmail requests
-read-only access; Calendar access can create events only after separate
-confirmation. The default token paths are
+To authorize email and calendar access:
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and sign in
+   with the Google account you want the application to access.
+2. Create a project or select an existing project.
+3. Open **APIs & Services > Library**, search for **Gmail API** and/or
+   **Google Calendar API**, and enable the APIs you need.
+4. Open **APIs & Services > OAuth consent screen** and configure the consent
+   screen. For personal use, choose **External** if required and add your
+   Google account as a test user.
+5. Open **APIs & Services > Credentials**, then create an OAuth client ID:
+   choose **Desktop app** as the application type.
+6. Download the generated client JSON file. This file identifies the OAuth
+   desktop application; it is not your Gmail password and is separate from
+   the authorization token created later.
+
+Run `uv run job-agent setup google` and provide the downloaded JSON file's
+full path when prompted. For example, on Windows the path may look like:
+
+```text
+D:\credentials\client_secret_123456.apps.googleusercontent.com.json
+```
+
+Setup validates the desktop client, copies it to
+`secrets/client_secret.json` under the application data directory, and starts
+Google's consent flow for the services you select. Keep the downloaded JSON
+private and do not commit it to Git. Gmail requests read-only access; Calendar
+access can create events only after separate confirmation. The default token paths are
 `secrets/token_gmail.json` and `secrets/token_calendar.json` under that same
 data directory.
 
@@ -176,14 +199,14 @@ For interactive job review, use the **Run Job Agent Daily** desktop shortcut.
 It runs `run_daily_review.bat` directly and waits for your decision on each
 recommended job; the scheduled task remains non-interactive.
 
-Configure the chat model with `JOB_AGENT_AGENT_PROVIDER=ollama` (default),
-`JOB_AGENT_AGENT_MODEL`, and `OLLAMA_HOST`. An OpenAI-compatible provider can
-be selected with `JOB_AGENT_AGENT_PROVIDER=openai-compatible`, with
-`JOB_AGENT_AGENT_BASE_URL` and `JOB_AGENT_AGENT_MODEL`. Remote endpoints are
-blocked unless `JOB_AGENT_ALLOW_REMOTE_AGENT_DATA=true` is set; enabling this
-allows chat content and MCP results, potentially including candidate and email
-data, to leave the machine. Keep `OPENAI_API_KEY` in the environment, not in
-the repository. The daily task does not use this chat provider.
+Configure chat and job evaluation to use local Ollama (the default) or Gemini;
+select Gemini with `uv run job-agent setup profile`.
+Gemini uses the same `GEMINI_API_KEY` and `GEMINI_MODEL` as cover-letter
+generation. Set the key in `.env` or the environment, never in the repository.
+Remote chat and evaluation also require their capability opt-in in setup and
+`JOB_AGENT_ALLOW_REMOTE_AGENT_DATA=true`. This allows chat content and MCP
+results, potentially including candidate and email data, to be sent to Google.
+The daily task does not use the interactive chat provider.
 
 Evaluate stored decisions without changing them:
 

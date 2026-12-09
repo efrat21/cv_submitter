@@ -9,7 +9,7 @@ overridden with `JOB_AGENT_PROFILE_PATH` and `JOB_AGENT_PREFERENCES_PATH`.
 
 | Tool | Input | Behavior |
 | --- | --- | --- |
-| `evaluate_job_fit` | `job_url` | Runs deterministic matching and guarded local Ollama evaluation only if the existing database has no successful evaluation or human action for the job. Returns `evaluation_skipped: true` for already-evaluated/applied jobs instead of invoking the model again. |
+| `evaluate_job_fit` | `job_url` | Runs deterministic matching and local Ollama evaluation by default, or Gemini when remote evaluation is explicitly enabled. Runs only if the existing database has no successful evaluation or human action for the job. Returns `evaluation_skipped: true` for already-evaluated/applied jobs instead of invoking the model again. |
 | `generate_cover_letter` | `job_url`, optional `candidate_name`, optional `use_factchecker` | Generates a draft only for a job with an `APPLY` recommendation, saves it, and records its path. Candidate profile and job details are sent to Gemini without per-generation confirmation; the draft still requires human review. |
 | `get_application_review` | `job_url` | Returns the stored job, recommendation, and any cover-letter path for human review. |
 | `review_application` | `job_url` | Presents the review context and elicits an explicit human `APPLIED` or `SKIPPED` decision and confirmation. Cancellation or declined confirmation leaves the job action unchanged. `APPLIED` means the person submitted manually outside this tool. |
@@ -17,8 +17,9 @@ overridden with `JOB_AGENT_PROFILE_PATH` and `JOB_AGENT_PREFERENCES_PATH`.
 
 This server never opens or submits an application. Evaluation and generated
 letters are recommendations/drafts and require human review. Configure
-`GEMINI_API_KEY` for letter generation and run a local Ollama service for
-evaluation; `OLLAMA_MODEL` selects the local model.
+`GEMINI_API_KEY` for Gemini and run a local Ollama service for local evaluation;
+`OLLAMA_MODEL` selects the local model. Remote evaluation also requires the
+evaluation opt-in in setup and `JOB_AGENT_ALLOW_REMOTE_AGENT_DATA=true`.
 
 Both workflow and tracking servers use the existing `data/jobs.db` by default;
 set `JOB_AGENT_DB_PATH` to point both at another existing database. They do
@@ -27,8 +28,11 @@ not create a separate tracking database.
 ## Jobs database server
 
 The separate `job-agent-mcp` server exposes read-only database tools, including
-`db_stats`, `list_jobs`, `get_job`, `get_feedback_history`, and
-`get_recent_audit`.
+`db_stats`, `get_application_timing_stats`, `list_jobs`, `get_job`,
+`get_feedback_history`, and `get_recent_audit`. The timing-statistics tool
+aggregates all `APPLIED` jobs with usable publication and action dates; it
+reports excluded rows and defines the action timestamp as when `APPLIED` was
+recorded.
 
 ## Email and calendar tracking server
 

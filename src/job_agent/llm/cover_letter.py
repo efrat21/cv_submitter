@@ -14,13 +14,11 @@ from typing import Any, Dict, List, Optional
 
 from ..models import CandidateProfile, FinalDecision, Job
 from ..config import jobs_db_path, letters_dir, profile_path
+from .gemini import configured_gemini_model, create_gemini_client
 
 log = logging.getLogger(__name__)
-from dotenv import load_dotenv
-load_dotenv()
-from google import genai
 from google.genai.errors import APIError
-from google.genai import types 
+from google.genai import types
 
 COVER_LETTER_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -140,12 +138,12 @@ def slugify(text: str) -> str:
 class FactCheckerAgent:
     def __init__(
         self,
-        model: str = "gemini-3.8-flash",
+        model: str | None = None,
         temperature: float = 0.3,
         num_ctx: int = 8192,
     ):
-        self.client = genai.Client()
-        self.model = model
+        self.client = create_gemini_client()
+        self.model = model or configured_gemini_model()
         self.temperature = temperature
         self.num_ctx = num_ctx
 
@@ -188,16 +186,16 @@ class FactCheckerAgent:
         return text.strip()
 
 class CoverLetterAgent:
-    """Agent that produces role-specific cover letters using local Ollama."""
+    """Agent that produces role-specific cover letters using Gemini."""
 
     def __init__(
         self,
-        model: str = "gemini-3.8-flash",
+        model: str | None = None,
         temperature: float = 0.3,
         num_ctx: int = 8192,
     ):
-        self.client = genai.Client()
-        self.model = model
+        self.client = create_gemini_client()
+        self.model = model or configured_gemini_model()
         self.temperature = temperature
         self.num_ctx = num_ctx
 
@@ -352,7 +350,7 @@ def main() -> None:
     parser.add_argument("--profile", default=str(profile_path()), help="Path to candidate profile")
     parser.add_argument("--db", default=str(jobs_db_path()), help="Path to SQLite jobs.db")
     parser.add_argument("--out-dir", default=str(letters_dir()), help="Output directory for cover letters")
-    parser.add_argument("--model", default="gemini-3.8-flash", help="Gemini model name")
+    parser.add_argument("--model", default=configured_gemini_model(), help="Gemini model name")
     parser.add_argument("--candidate-name", default="Efrat", help="Candidate full name")
     parser.add_argument("--fact-check", action="store_true", help="Enable fact-checking agent")
     parser.add_argument("--max-jobs", type=int, default=None, help="Optional limit on number of letters to generate")

@@ -11,10 +11,11 @@ import pytest
 
 from job_agent import agent_host
 from job_agent.agent_host import (
+    GeminiProvider,
     MCPToolBridge,
     ModelReply,
-    OpenAICompatibleProvider,
     ToolCall,
+    ToolResultTooLargeError,
     chat_turn,
 )
 from job_agent.database import JobDatabase
@@ -88,6 +89,135 @@ def test_chat_uses_only_tool_bridge_and_retains_conversation_once() -> None:
         "tool",
         "assistant",
     ]
+
+
+def test_oversized_tool_result_is_reported_and_chat_retries(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
+
+    class OversizedThenSmallBridge(FakeBridge):
+        async def call(self, name, arguments):
+            self.calls.append((name, arguments))
+            if arguments["limit"] > 25:
+                raise ToolResultTooLargeError(
+                    "MCP tool jobs_db__list_jobs returned 22,735 characters; "
+                    "No result data was passed to the model."
+                )
+            return "25 compact job records"
+
+    bridge = OversizedThenSmallBridge()
+    provider = FakeProvider(
+        [
+            ModelReply(
+                "",
+                [
+                    ToolCall(
+                        "jobs_db__list_jobs",
+                        {"limit": 300},
+                        "call-oversized",
+                    )
+                ],
+                {},
+            ),
+            ModelReply(
+                "",
+                [
+                    ToolCall(
+                        "jobs_db__list_jobs",
+                        {"limit": 25},
+                        "call-retry",
+                    )
+                ],
+                {},
+            ),
+            ModelReply("I used a smaller result.", [], {}),
+        ]
+    )
+
+    answer = asyncio.run(
+        chat_turn(
+            "How old are jobs when I apply?",
+            history=[],
+            provider=provider,
+            bridge=bridge,
+        )
+    )
+
+    assert answer == "I used a smaller result."
+    assert [arguments["limit"] for _, arguments in bridge.calls] == [300, 25]
+    assert "22,735 characters" in provider.tool_results[0]
+    assert "No result data was passed" in provider.tool_results[0]
+    assert provider.tool_results[1] == "25 compact job records"
+
+
+def test_repeated_oversized_results_end_with_clear_chat_error(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("JOB_AGENT_DATA_DIR", str(tmp_path))
+
+    class OversizedBridge(FakeBridge):
+        async def call(self, name, arguments):
+            raise ToolResultTooLargeError(
+                f"MCP tool {name} returned too much data."
+            )
+
+    provider = FakeProvider(
+        [
+            ModelReply(
+                "",
+                [ToolCall("jobs_db__list_jobs", {"limit": 300}, f"call-{turn}")],
+                {},
+            )
+            for turn in range(agent_host.MAX_TOOL_CALLS_PER_TURN + 1)
+        ]
+    )
+    answer = asyncio.run(
+        chat_turn(
+            "How old are jobs when I apply?",
+            history=[],
+            provider=provider,
+            bridge=OversizedBridge(),
+        )
+    )
+
+    assert "couldn't complete this request" in answer
+    assert "No oversized result data was passed to the model" in answer
+
+
+def test_application_timing_stats_aggregate_all_applied_jobs(tmp_path) -> None:
+    db = JobDatabase(tmp_path / "jobs.db")
+    for url, published, applied in (
+        ("https://example.test/1", "2026-01-01", "2026-01-11T12:00:00+00:00"),
+        ("https://example.test/2", "2026-01-01", "2026-01-21T12:00:00+00:00"),
+        ("https://example.test/3", "", "2026-01-21T12:00:00+00:00"),
+        ("https://example.test/4", "2026-01-31", "2026-01-21T12:00:00+00:00"),
+    ):
+        db.save_job(
+            {
+                "url": url,
+                "title": "Engineer",
+                "date_published": published,
+            }
+        )
+        assert db.record_action(url, "APPLIED")
+        db.connection.execute(
+            "UPDATE jobs SET action_at = ? WHERE url = ?",
+            (applied, url),
+        )
+    db.connection.commit()
+
+    stats = db.get_application_timing_stats()
+
+    assert stats["applied_jobs"] == 4
+    assert stats["applications_with_usable_dates"] == 2
+    assert stats["applications_excluded"] == 2
+    assert stats["average_age_days"] == 15
+    assert stats["min_age_days"] == 10
+    assert stats["max_age_days"] == 20
+    db.close()
 
 
 def test_mcp_bridge_rejects_non_allowlisted_tool_and_audits_success(
@@ -188,39 +318,113 @@ def test_chat_trace_keeps_content_out_of_local_run_log(
     assert '"sha256"' in trace
 
 
-def test_openai_compatible_remote_requires_explicit_data_opt_in(
+def test_gemini_remote_requires_explicit_data_opt_in(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    from job_agent.config import set_data_dir
+    from job_agent.config import default_config, save_config, set_data_dir
 
     set_data_dir(tmp_path)
+    runtime_config = default_config()
+    runtime_config["remote"]["chat"] = True
+    save_config(runtime_config)
     monkeypatch.delenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", raising=False)
-    with pytest.raises(PermissionError, match="Remote model use is disabled"):
-        OpenAICompatibleProvider(
-            base_url="https://models.example/v1", client=object()
-        )
+    with pytest.raises(PermissionError, match="Remote Gemini use is disabled"):
+        GeminiProvider(client=object())
 
     monkeypatch.setenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", "true")
-    from job_agent import config
-
-    runtime_config = config.default_config()
-    runtime_config["remote"]["chat"] = True
-    config.save_config(runtime_config)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        provider = OpenAICompatibleProvider(
-            base_url="https://models.example/v1", client=object()
-        )
+        provider = GeminiProvider(client=object())
     assert provider.model
 
 
-def test_remote_ollama_endpoint_requires_explicit_data_opt_in(
+def test_gemini_provider_maps_mcp_tool_calls_and_results(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    from google.genai import types
+
+    from job_agent.config import default_config, save_config, set_data_dir
+
+    set_data_dir(tmp_path)
+    runtime_config = default_config()
+    runtime_config["remote"]["chat"] = True
+    save_config(runtime_config)
+    monkeypatch.setenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", "true")
+
+    class Models:
+        def __init__(self):
+            self.requests = []
+
+        def generate_content(self, **kwargs):
+            self.requests.append(kwargs)
+            if len(self.requests) == 1:
+                content = types.Content(
+                    role="model",
+                    parts=[
+                        types.Part(
+                            function_call=types.FunctionCall(
+                                name="jobs_db__db_stats",
+                                args={"limit": 1},
+                            )
+                        )
+                    ],
+                )
+            else:
+                content = types.Content(
+                    role="model",
+                    parts=[types.Part(text="There is one job.")],
+                )
+            return SimpleNamespace(candidates=[SimpleNamespace(content=content)])
+
+    models = Models()
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "jobs_db__db_stats",
+                "description": "Count jobs",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"limit": {"type": "integer"}},
+                },
+            },
+        }
+    ]
+    messages = [
+        {"role": "system", "content": "Use tools."},
+        {"role": "user", "content": "Count jobs."},
+    ]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        provider = GeminiProvider(client=SimpleNamespace(models=models))
+        tool_reply = provider.complete(messages, tools)
+        assert len(tool_reply.tool_calls) == 1
+        assert tool_reply.tool_calls[0].name == "jobs_db__db_stats"
+        assert tool_reply.tool_calls[0].arguments == {"limit": 1}
+        provider.append_tool_turn(messages, tool_reply, ["1"])
+        final_reply = provider.complete(messages, tools)
+
+    assert final_reply.content == "There is one job."
+    assert models.requests[0]["config"].tools[0].function_declarations[0].name == "jobs_db__db_stats"
+    assert messages[-1]["content"].parts[0].function_response.response == {"result": "1"}
+
+
+def test_ollama_provider_rejects_remote_endpoints(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", raising=False)
-    with pytest.raises(PermissionError, match="Remote model use is disabled"):
+    monkeypatch.setenv("JOB_AGENT_ALLOW_REMOTE_AGENT_DATA", "true")
+    with pytest.raises(PermissionError, match="Ollama endpoints must be local"):
         agent_host.OllamaProvider(host="https://models.example")
+
+
+def test_ollama_decision_agent_rejects_remote_endpoints() -> None:
+    from job_agent.llm.decision_agent import DecisionAgent
+
+    with pytest.raises(PermissionError, match="Ollama endpoints must be local"):
+        DecisionAgent(host="https://models.example")
 
 
 def test_daily_mode_generates_remote_letters_by_default_then_syncs_and_digests(

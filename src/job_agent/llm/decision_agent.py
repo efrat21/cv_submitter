@@ -14,6 +14,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from ollama import Client
+from google.genai import types
 
 from ..models import (
     LLM_DECISION_SCHEMA,
@@ -23,6 +24,12 @@ from ..models import (
     LLMDecision,
     MatchResult,
 )
+from .gemini import (
+    configured_gemini_model,
+    create_gemini_client,
+    require_remote_gemini_opt_in,
+)
+from .endpoint import require_local_ollama_endpoint
 from .prompts import SYSTEM_PROMPT, build_user_prompt
 
 log = logging.getLogger(__name__)
@@ -164,6 +171,7 @@ class DecisionAgent:
         timeout: float = 300.0,
         keep_alive: str = "30m",
     ):
+        require_local_ollama_endpoint(host)
         self.client = Client(host=host, timeout=timeout)
         self.model = model
         self.min_confidence = min_confidence
@@ -266,43 +274,65 @@ class DecisionAgent:
         )
 
 
-class OpenAICompatibleDecisionAgent(DecisionAgent):
-    """Remote OpenAI-compatible implementation for job-fit evaluation."""
+class GeminiDecisionAgent(DecisionAgent):
+    """Gemini implementation for job-fit evaluation."""
 
     def __init__(
         self,
-        model: str = "gpt-4o-mini",
-        base_url: str | None = None,
+        model: str | None = None,
         min_confidence: int = 70,
         max_retries: int = 2,
         temperature: float = 0.0,
+        client: Any | None = None,
     ) -> None:
         import os
 
-        from openai import OpenAI
+        from ..config import load_config
 
-        config = os.environ.get(
-            "JOB_AGENT_EVALUATION_BASE_URL",
-            "https://api.openai.com/v1",
+        if not bool(load_config().get("remote", {}).get("evaluation", False)):
+            raise PermissionError(
+                "Gemini evaluation is disabled. Enable the evaluation "
+                "opt-in in setup before sending job and candidate data."
+            )
+        require_remote_gemini_opt_in(
+            "job evaluation",
+            "candidate profile and job details",
         )
-        self.base_url = base_url or config
-        self.model = model
+        self.client = client or create_gemini_client()
+        self.model = model or configured_gemini_model()
         self.min_confidence = min_confidence
         self.max_retries = max_retries
         self.temperature = temperature
-        api_key = os.environ.get("OPENAI_API_KEY") or "local-model"
-        self.client = OpenAI(api_key=api_key, base_url=self.base_url)
 
     def _chat(self, messages: List[dict]) -> str:
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            response_format={"type": "json_object"},
-            temperature=self.temperature,
+        system_instruction = "\n".join(
+            message["content"]
+            for message in messages
+            if message["role"] == "system"
         )
-        content = response.choices[0].message.content or ""
+        contents = [
+            types.Content(
+                role="model" if message["role"] == "assistant" else "user",
+                parts=[types.Part.from_text(text=message["content"])],
+            )
+            for message in messages
+            if message["role"] != "system"
+        ]
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=self.temperature,
+                response_mime_type="application/json",
+                response_schema=LLM_DECISION_SCHEMA,
+            ),
+        )
+        content = response.text
+        if not content:
+            raise RuntimeError("Gemini returned an empty job-evaluation response")
         print(
-            f"[TIMING] LLM call | provider=OpenAI-compatible "
+            f"[TIMING] LLM call | provider=Gemini "
             f"| model={self.model} | response_chars={len(content)}",
             flush=True,
         )
@@ -320,7 +350,6 @@ def create_decision_agent(
     from ..config import load_config
 
     config = load_config()
-    remote = config.get("remote", {})
     providers = config.get("providers", {})
     provider = str(providers.get("evaluation", "ollama")).casefold()
 
@@ -329,25 +358,25 @@ def create_decision_agent(
             "Job evaluation is disabled in setup. Run `job-agent setup profile` to enable a provider."
         )
 
-    if provider in {"openai", "openai-compatible"}:
-        if not bool(remote.get("evaluation", False)):
-            raise PermissionError(
-                "Remote evaluation is disabled. Enable the evaluation "
-                "opt-in in setup before sending job and candidate data."
-            )
-        return OpenAICompatibleDecisionAgent(
-            model=(
-                model
-                if model and model != "qwen2.5:7b"
-                else os.environ.get("JOB_AGENT_EVALUATION_MODEL", "gpt-4o-mini")
-            ),
-            base_url=os.environ.get("JOB_AGENT_EVALUATION_BASE_URL"),
+    if provider == "gemini":
+        gemini_model = (
+            model
+            if model and model != "qwen2.5:7b"
+            else configured_gemini_model()
+        )
+        return GeminiDecisionAgent(
+            model=gemini_model,
             min_confidence=min_confidence,
         )
 
     if provider not in {"", "ollama"}:
+        if provider in {"openai", "openai-compatible"}:
+            raise ValueError(
+                "OpenAI-compatible evaluation was removed. Run "
+                "`job-agent setup profile` and choose Gemini or local Ollama."
+            )
         raise ValueError(
-            "providers.evaluation must be off, ollama, or openai-compatible"
+            "providers.evaluation must be off, ollama, or gemini"
         )
     return DecisionAgent(
         model=model or os.environ.get("OLLAMA_MODEL", "qwen2.5:7b"),

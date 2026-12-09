@@ -113,42 +113,50 @@ def _configure_llm_capabilities(
     remote = config.setdefault("remote", {})
     providers = config.setdefault("providers", {})
 
+    chat_default = str(providers.get("chat", "ollama")).casefold()
+    if chat_default not in {"off", "ollama", "gemini"}:
+        print(
+            "The saved chat provider is no longer supported. Choose Gemini, "
+            "local Ollama, or off."
+        )
+        chat_default = "off"
     chat_choice = _input(
-        "Remote chat provider: off, ollama, or openai-compatible "
-        f"[{providers.get('chat', 'ollama')}]: ",
+        "Chat provider: off, local ollama, or gemini "
+        "(Gemini sends chat and tool results to Google) "
+        f"[{chat_default}]: ",
         input_fn,
     ).strip().casefold()
     if _cancelled(chat_choice):
         raise KeyboardInterrupt
     if chat_choice in {"", "keep"}:
-        chat_choice = str(providers.get("chat", "ollama")).casefold()
-    if chat_choice not in {"off", "ollama", "openai", "openai-compatible"}:
-        raise ValueError("Chat provider must be off, ollama, or openai-compatible")
-    chat_provider = (
-        "openai-compatible"
-        if chat_choice in {"openai", "openai-compatible"}
-        else chat_choice
-    )
-    remote["chat"] = chat_provider == "openai-compatible"
+        chat_choice = chat_default
+    if chat_choice not in {"off", "ollama", "gemini"}:
+        raise ValueError("Chat provider must be off, ollama, or gemini")
+    chat_provider = chat_choice
+    remote["chat"] = chat_provider == "gemini"
     providers["chat"] = chat_provider
 
+    evaluation_default = str(providers.get("evaluation", "ollama")).casefold()
+    if evaluation_default not in {"off", "ollama", "gemini"}:
+        print(
+            "The saved evaluation provider is no longer supported. Choose "
+            "Gemini, local Ollama, or off."
+        )
+        evaluation_default = "off"
     evaluation_choice = _input(
-        "Remote evaluation provider: off, ollama, or openai-compatible "
-        f"[{providers.get('evaluation', 'ollama')}]: ",
+        "Evaluation provider: off, local ollama, or gemini "
+        "(Gemini sends candidate and job data to Google) "
+        f"[{evaluation_default}]: ",
         input_fn,
     ).strip().casefold()
     if _cancelled(evaluation_choice):
         raise KeyboardInterrupt
     if evaluation_choice in {"", "keep"}:
-        evaluation_choice = str(providers.get("evaluation", "ollama")).casefold()
-    if evaluation_choice not in {"off", "ollama", "openai", "openai-compatible"}:
-        raise ValueError("Evaluation provider must be off, ollama, or openai-compatible")
-    evaluation_provider = (
-        "openai-compatible"
-        if evaluation_choice in {"openai", "openai-compatible"}
-        else evaluation_choice
-    )
-    remote["evaluation"] = evaluation_provider == "openai-compatible"
+        evaluation_choice = evaluation_default
+    if evaluation_choice not in {"off", "ollama", "gemini"}:
+        raise ValueError("Evaluation provider must be off, ollama, or gemini")
+    evaluation_provider = evaluation_choice
+    remote["evaluation"] = evaluation_provider == "gemini"
     providers["evaluation"] = evaluation_provider
 
     providers["cover_letter"] = "gemini"

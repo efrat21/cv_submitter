@@ -648,6 +648,40 @@ class JobDatabase:
         columns = [c[0] for c in cursor.description]
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
+    def get_application_timing_stats(self) -> Dict[str, Any]:
+        """Summarize published-date to recorded-APPLIED age in calendar days."""
+        row = self.connection.execute(
+            """
+            WITH applied AS (
+                SELECT
+                    julianday(date(action_at))
+                    - julianday(date(date_published)) AS age_days
+                FROM jobs
+                WHERE UPPER(action) = 'APPLIED'
+            )
+            SELECT
+                COUNT(*) AS applied_jobs,
+                COUNT(CASE WHEN age_days >= 0 THEN 1 END) AS usable_dates,
+                AVG(CASE WHEN age_days >= 0 THEN age_days END) AS average_age_days,
+                MIN(CASE WHEN age_days >= 0 THEN age_days END) AS min_age_days,
+                MAX(CASE WHEN age_days >= 0 THEN age_days END) AS max_age_days
+            FROM applied
+            """
+        ).fetchone()
+        applied_jobs, usable_dates, average, minimum, maximum = row
+        return {
+            "date_basis": (
+                "calendar days from jobs.date_published to jobs.action_at "
+                "(when APPLIED was recorded)"
+            ),
+            "applied_jobs": applied_jobs,
+            "applications_with_usable_dates": usable_dates,
+            "applications_excluded": applied_jobs - usable_dates,
+            "average_age_days": round(average, 1) if average is not None else None,
+            "min_age_days": minimum,
+            "max_age_days": maximum,
+        }
+
     def set_cv_path(self, urls: Iterable[str], cv_path: str) -> int:
         """Remember which CV to use for these jobs (set when they are scraped)."""
         cursor = self.connection.executemany(

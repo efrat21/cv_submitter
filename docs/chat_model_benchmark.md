@@ -1,7 +1,10 @@
-# Chat Model Benchmark: Ollama and Colibri
+# Historical Chat Model Benchmark: Ollama and Colibri
 
 **Test date:** 2026-11-25  
 **Scope:** One local `job-agent chat` tool-call trial on one Windows laptop. These are practical trial results, not a general model benchmark.
+
+This benchmark records an earlier provider interface. The Colibri/OpenAI-compatible
+chat provider has since been removed; Gemini is now the only supported remote LLM.
 
 ## Summary
 
@@ -17,9 +20,9 @@ This laptop is not a good Colibri choice when the goal is faster chat-agent resp
 - **Database:** A temporary empty database for each run. The user's jobs database was not used for these tool calls.
 - **Ollama model:** `qwen2.5:7b`.
 - **Colibri:** v2.2.0, Inkling-2-Mini UD-IQ2_XXS (about 9.1 GB download), served locally as `inkling-2-mini-colibri`.
-- **Colibri provider settings:** `JOB_AGENT_AGENT_PROVIDER=openai-compatible`, `JOB_AGENT_AGENT_BASE_URL=http://127.0.0.1:8000/v1`, `JOB_AGENT_AGENT_MODEL=inkling-2-mini-colibri`.
+- **Colibri provider settings at the time:** `JOB_AGENT_AGENT_PROVIDER=openai-compatible`, `JOB_AGENT_AGENT_BASE_URL=http://127.0.0.1:8000/v1`, `JOB_AGENT_AGENT_MODEL=inkling-2-mini-colibri` (no longer supported).
 
-The project already supports this provider in [agent_host.py](../src/job_agent/agent_host.py), so no application-code changes were needed.
+The historical trial used a local Colibri endpoint; these settings are not supported by the current application.
 
 ## Results
 
@@ -46,4 +49,4 @@ described in the project workflow documentation.
 
 ## Recommendation
 
-Keep Ollama as the chat-agent runtime on this laptop. Colibri's OpenAI-compatible API is connectable, but this model and hardware did not deliver a usable chat-agent response in the trial. A smaller already-installed Ollama model is a more promising next latency experiment.
+At the time of the trial, Ollama was the only usable chat-agent runtime on this laptop. Colibri's local API was connectable, but this model and hardware did not deliver a usable chat-agent response in the trial. A smaller already-installed Ollama model was a more promising next latency experiment.
