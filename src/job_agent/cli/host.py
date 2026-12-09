@@ -81,6 +81,7 @@ def _parser() -> argparse.ArgumentParser:
         ("mcp-jobs", "Run the jobs MCP server"),
         ("mcp-workflow", "Run the workflow MCP server"),
         ("mcp-tracking", "Run the tracking MCP server"),
+        ("mcp-settings", "Run the local profile and website settings MCP server"),
     ):
         subcommand = commands.add_parser(name, help=help_text)
         subcommand.add_argument("--data-dir", default=None)
@@ -137,6 +138,10 @@ def main() -> None:
         return
     if args.command == "mcp-tracking":
         from job_agent.mcp_servers.tracking_host import main as mcp_main
+        mcp_main()
+        return
+    if args.command == "mcp-settings":
+        from job_agent.mcp_servers.settings import main as mcp_main
         mcp_main()
         return
     if args.command == "chat":

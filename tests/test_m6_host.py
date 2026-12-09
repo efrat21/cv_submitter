@@ -511,18 +511,61 @@ def test_mcp_stdio_bridge_connects_to_real_jobs_server(
 ) -> None:
     monkeypatch.setenv("JOB_AGENT_DB_PATH", str(tmp_path / "jobs.db"))
     monkeypatch.setattr(agent_host, "_audit_tool_call", lambda *_: None)
-    bridge = MCPToolBridge(["jobs_db", "workflow", "tracking"])
+    bridge = MCPToolBridge(["jobs_db", "workflow", "tracking", "settings"])
 
     async def run():
         async with bridge.connect():
             assert "jobs_db__db_stats" in bridge.bindings
             assert "workflow__generate_cover_letter" in bridge.bindings
             assert "tracking__confirm_interview_calendar_event" in bridge.bindings
+            assert "settings__update_candidate_profile" in bridge.bindings
+            assert "settings__add_website" in bridge.bindings
             result = await bridge.call("jobs_db__db_stats", {})
             return json.loads(result)
 
     result = asyncio.run(run())
     assert result["total_jobs"] == 0
+
+
+def test_settings_mcp_updates_profile_and_adds_validated_website(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from job_agent.config import atomic_write_json, profile_path, set_data_dir
+    from job_agent.mcp_servers import settings
+
+    set_data_dir(tmp_path)
+    atomic_write_json(
+        profile_path(),
+        {"name": "Test", "skills": ["Python"], "custom_note": "preserved"},
+    )
+
+    result = settings.update_candidate_profile(
+        location="Sofia",
+        skills=["Python", "SQL"],
+    )
+    assert result["updated_fields"] == ["location", "skills"]
+    profile = json.loads(profile_path().read_text(encoding="utf-8"))
+    assert profile == {
+        "name": "Test",
+        "location": "Sofia",
+        "skills": ["Python", "SQL"],
+        "custom_note": "preserved",
+    }
+    with pytest.raises(ValueError, match="non-negative"):
+        settings.update_candidate_profile(years_experience=-1)
+    assert json.loads(profile_path().read_text(encoding="utf-8")) == profile
+
+    website = settings.add_website("https://dev.bg/company/jobs/ml-ai-data/")
+    assert website["added"] is True
+    assert (
+        settings.add_website("https://dev.bg/company/jobs/ml-ai-data/")["added"]
+        is False
+    )
+    assert website["websites"] == ["https://dev.bg/company/jobs/ml-ai-data/"]
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        settings.add_website("http://dev.bg/company/jobs/")
 
 
 def test_real_cover_letter_mcp_tool_has_no_confirmation_step() -> None:

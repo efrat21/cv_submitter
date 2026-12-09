@@ -56,3 +56,17 @@ and requires a valid date/time and IANA timezone; if a corrected time reveals a
 calendar conflict, a separate confirmation is required. Calendar event creation
 is idempotent on retries. The same digest is available locally through
 `uv run job-agent-daily-digest`.
+
+## Local profile and website settings server
+
+The chat host also connects the local settings MCP server. Run
+`uv run job-agent-settings-mcp` to start it separately.
+
+| Tool | Input | Behavior |
+| --- | --- | --- |
+| `update_candidate_profile` | One or more profile fields (`name`, `location`, `summary`, `years_experience`, `seniority`, `skills`, `experience`, `education`, `languages`) | Updates only supplied fields in the existing local `candidate_profile.json`; other fields are preserved. |
+| `add_website` | HTTPS listing `url` | Validates and normalizes a supported job-listing URL, then adds it to the local website configuration. Re-adding an existing URL does not duplicate it. |
+
+Website additions use the same supported-host validation as guided setup
+(DEV.BG, Jobs.bg, and LinkedIn). These tools write only to local configuration
+and profile files.

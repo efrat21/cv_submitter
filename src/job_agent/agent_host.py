@@ -37,6 +37,7 @@ SERVER_MODULES = {
     "jobs_db": "job_agent.mcp_server",
     "workflow": "job_agent.mcp_servers.host",
     "tracking": "job_agent.mcp_servers.tracking_host",
+    "settings": "job_agent.mcp_servers.settings",
 }
 ALLOWED_TOOLS = {
     "jobs_db": {
@@ -60,6 +61,10 @@ ALLOWED_TOOLS = {
         "get_pending_interview_proposals",
         "confirm_interview_calendar_event",
         "get_daily_application_digest",
+    },
+    "settings": {
+        "update_candidate_profile",
+        "add_website",
     },
 }
 
@@ -374,6 +379,7 @@ class MCPToolBridge:
                         "jobs_db": "mcp-jobs",
                         "workflow": "mcp-workflow",
                         "tracking": "mcp-tracking",
+                        "settings": "mcp-settings",
                     }[server_name]
                     params = StdioServerParameters(
                         command=sys.executable,

@@ -171,10 +171,12 @@ Start interactive natural-language control (local Ollama by default):
 uv run job-agent chat
 ```
 
-The host starts only the configured local MCP servers and exposes an allowlist
-of their tools. Job postings and email text returned by those tools are treated
-as untrusted data. Review and calendar tools retain their in-band confirmation
-prompts. Cover-letter generation sends candidate/job data to Gemini without a
+The host connects the jobs, workflow, tracking, and local settings MCP servers
+and exposes an allowlist of their tools. In chat, you can also update candidate
+profile fields and add supported job-listing websites to the local configuration.
+Job postings and email text returned by tools are treated as untrusted data.
+Review and calendar tools retain their in-band confirmation prompts.
+Cover-letter generation sends candidate/job data to Gemini without a
 per-generation confirmation; review the resulting draft before using it.
 Boolean consent prompts can be answered `y`; multi-field review forms accept a
 JSON object matching the fields shown in the terminal.

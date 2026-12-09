@@ -37,6 +37,7 @@ def test_runtime_hosts_do_not_use_repository_cwd() -> None:
         source / "mcp_server.py",
         source / "mcp_servers" / "host.py",
         source / "mcp_servers" / "tracking_host.py",
+        source / "mcp_servers" / "settings.py",
     )
     forbidden_literals = (
         '"data/jobs.db"',
@@ -70,3 +71,4 @@ def test_cli_exposes_all_frozen_mcp_dispatchers() -> None:
     assert "mcp-jobs" in help_text
     assert "mcp-workflow" in help_text
     assert "mcp-tracking" in help_text
+    assert "mcp-settings" in help_text
